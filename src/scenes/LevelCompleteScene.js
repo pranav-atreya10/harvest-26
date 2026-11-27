@@ -33,7 +33,22 @@ class LevelCompleteScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.tweens.add({ targets: prompt, scale: 1.08, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
 
+    // confetti from both sides
+    const confetti = this.add.particles(0, 0, 'dot', {
+      emitting: false, speed: { min: 250, max: 650 }, lifespan: 2200, gravityY: 500,
+      scale: { start: 0.9, end: 0.3 }, tint: [0xff006e, 0xffd60a, 0x2ec4b6, 0x8338ec, 0x3a86ff],
+    });
+    confetti.explode(50, 40, 540);
+    confetti.explode(50, 920, 540);
+
+    const ball = this.add.image(480, 360, 'ball').setScale(1.4);
+    this.tweens.add({ targets: ball, y: 340, scaleY: 1.55, scaleX: 1.3, duration: 300, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+
+    let done = false;
     const next = () => {
+      if (done) return;
+      done = true;
+      Sfx.click();
       if (isLast) this.scene.start('End');
       else this.scene.start('Game', { level: level + 1 });
     };

@@ -23,6 +23,8 @@ class Player {
     this.sprite.setDepth(10);
 
     this.view = scene.add.container(x, y).setDepth(10);
+    this.aura = scene.add.graphics();   // glow that grows with bounce level
+    this.ball = scene.add.container(0, 0); // the part that squashes and stretches
     this.gfx = scene.add.graphics();
     this.face = scene.add.container(0, -2);
     const eyes = scene.add.graphics();
@@ -30,9 +32,11 @@ class Player {
     this.pupils = scene.add.graphics();
     this.pupils.fillStyle(COLORS.ink, 1).fillCircle(-5, 0.5, 2.3).fillCircle(5, 0.5, 2.3);
     this.face.add([eyes, this.pupils]);
-    this.view.add([this.gfx, this.face]);
+    this.ball.add([this.gfx, this.face]);
+    this.view.add([this.aura, this.ball]);
     this.color = COLORS.ball;
     this.redraw();
+    this.squashTween = null;
 
     this.resetState();
   }
@@ -44,10 +48,18 @@ class Player {
     this.prevVy = 0;
     this.jumping = false;
     this.padHit = null;
+    if (this.squashTween) this.squashTween.stop();
     this.squash = 0;
   }
 
-  setStats(stats) { this.stats = stats; }
+  setStats(stats) {
+    this.stats = stats;
+    const a = this.aura.clear(), lvl = stats.level || 0;
+    if (lvl > 0) {
+      a.fillStyle(0xffffff, 0.12 + lvl * 0.03).fillCircle(0, 0, PLAYER.radius + 4 + lvl * 1.2);
+      a.lineStyle(2, 0xffffff, 0.25 + lvl * 0.06).strokeCircle(0, 0, PLAYER.radius + 5 + lvl * 1.2);
+    }
+  }
 
   setColor(color) { this.color = color; this.redraw(); }
 
@@ -135,16 +147,45 @@ class Player {
     this.onLand(speed);
   }
 
-  // hooks the scene / polish can build on
-  onLand(speed) {}
-  onJump() {}
-  onPad(pad) {}
+  // Squash: >0 = flattened, <0 = stretched. Elastic ease makes it wobble like jelly.
+  squashBy(amount, duration = 420) {
+    if (this.squashTween) this.squashTween.stop();
+    this.squash = amount;
+    this.squashTween = this.scene.tweens.add({ targets: this, squash: 0, duration, ease: 'Elastic.Out', easeParams: [1.2, 0.35] });
+  }
+
+  onLand(speed) {
+    const power = Phaser.Math.Clamp(speed / 900, 0, 1);
+    this.squashBy(0.12 + power * 0.38);
+    if (speed > 160) Sfx.boing(power);
+    this.scene.dustPuff(this.body.center.x, this.body.bottom, Math.round(3 + power * 10));
+  }
+
+  onJump() {
+    this.squashBy(-0.3, 360);
+    Sfx.jump();
+    this.scene.dustPuff(this.body.center.x, this.body.bottom, 4);
+  }
+
+  onPad(pad) {
+    this.squashBy(-0.45, 600);
+    Sfx.pad();
+    this.scene.padBoing(pad);
+  }
 
   // Make the visible ball follow the physics body.
   syncView() {
     const b = this.body;
+    // stretch along the direction of fast vertical motion, plus the landing squash
+    const stretch = Phaser.Math.Clamp(Math.abs(b.velocity.y) / 1600, 0, 0.22);
+    let sy = (1 + stretch) * (1 - this.squash);
+    let sx = (1 - stretch * 0.6) * (1 + this.squash);
+    sy = Phaser.Math.Clamp(sy, 0.5, 1.6);
+    sx = Phaser.Math.Clamp(sx, 0.6, 1.6);
+    this.ball.setScale(sx, sy);
     this.view.x = b.center.x;
-    this.view.y = b.center.y - 2;
+    // keep the bottom of the ball planted while squashing
+    this.view.y = b.center.y - 2 + PLAYER.radius * (1 - sy);
     const look = Phaser.Math.Clamp(b.velocity.x / PLAYER.maxSpeed, -1, 1);
     this.face.x = look * 4;
     this.face.y = -2 + Phaser.Math.Clamp(b.velocity.y / 900, -1, 1) * 2;
@@ -157,6 +198,8 @@ class Player {
     this.body.reset(x, y);
     this.resetState();
     this.view.setVisible(true);
+    this.view.setScale(0);
+    this.scene.tweens.add({ targets: this.view, scale: 1, duration: 450, ease: 'Back.Out' });
     this.syncView();
   }
 }
