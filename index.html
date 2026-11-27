@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rubber Comeback</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #1b1340; overflow: hidden; }
+    #game { width: 100%; height: 100%; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+  <!-- Phaser 3 (bundled locally so the game works offline / on itch.io) -->
+  <script src="lib/phaser.min.js"></script>
+  <!-- Game code: plain scripts, no build step -->
+  <script src="src/textures.js"></script>
+  <script src="src/levels.js"></script>
+  <script src="src/player.js"></script>
+  <script src="src/scenes/BootScene.js"></script>
+  <script src="src/scenes/TitleScene.js"></script>
+  <script src="src/scenes/GameScene.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
