@@ -1,6 +1,4 @@
 // The main gameplay scene: builds a level from LEVELS data and runs it.
-const BASE_STATS = { jumpVelocity: 540, bounce: 0.32, airControl: 0.55, padVelocity: 820 };
-
 class GameScene extends Phaser.Scene {
   constructor() { super('Game'); }
 
@@ -8,6 +6,8 @@ class GameScene extends Phaser.Scene {
     this.levelIndex = data.level || 0;
     this.dead = false;
     this.finished = false;
+    this.levelDeaths = 0;
+    this.bounceLevel = 0; // resets every level
   }
 
   create() {
@@ -22,7 +22,8 @@ class GameScene extends Phaser.Scene {
     Textures.drawBackground(this, L.width, L.sky);
     this.buildLevel(L);
 
-    this.player = new Player(this, L.start.x, L.start.y, BASE_STATS);
+    this.player = new Player(this, L.start.x, L.start.y, Upgrades.stats(0));
+    this.player.setColor(Upgrades.color(0));
     this.physics.add.collider(this.player.sprite, this.solids);
     this.physics.add.overlap(this.player.sprite, this.hazards, () => this.killPlayer());
     this.physics.add.overlap(this.player.sprite, this.goalZone, () => this.reachGoal());
@@ -30,6 +31,48 @@ class GameScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.player.sprite, true, 0.12, 0.12);
 
     this.keys = this.input.keyboard.addKeys('LEFT,RIGHT,UP,A,D,W,SPACE,R');
+
+    this.buildHud();
+  }
+
+  // ---------- HUD: death counter + bounce meter ----------
+  buildHud() {
+    const font = 'Arial Black, Arial, sans-serif';
+    const hud = this.add.container(0, 0).setScrollFactor(0).setDepth(100);
+    const panel = this.add.graphics();
+    panel.fillStyle(0x22223b, 0.55).fillRoundedRect(12, 10, 190, 62, 12).fillRoundedRect(618, 10, 330, 74, 12);
+    hud.add(panel);
+
+    this.deathText = this.add.text(26, 16, '', { fontFamily: font, fontSize: '26px', color: '#ffffff' });
+    this.levelDeathText = this.add.text(27, 48, '', { fontFamily: 'Arial, sans-serif', fontSize: '15px', color: '#ffd6e0' });
+    this.levelLabel = this.add.text(480, 18, `LEVEL ${this.levelIndex + 1}/${LEVELS.length}  ·  ${this.level.name}`, {
+      fontFamily: font, fontSize: '18px', color: '#ffffff', stroke: '#22223b', strokeThickness: 5,
+    }).setOrigin(0.5, 0);
+
+    this.meterLabel = this.add.text(632, 16, '', { fontFamily: font, fontSize: '16px', color: '#ffffff' });
+    this.meterGfx = this.add.graphics();
+    this.statText = this.add.text(632, 62, '', { fontFamily: 'Arial, sans-serif', fontSize: '13px', color: '#d8f3ff', fontStyle: 'bold' });
+    hud.add([this.deathText, this.levelDeathText, this.levelLabel, this.meterLabel, this.meterGfx, this.statText]);
+    this.hud = hud;
+    this.updateHud();
+  }
+
+  updateHud() {
+    const total = this.registry.get('totalDeaths');
+    this.deathText.setText(`DEATHS  ${total}`);
+    this.levelDeathText.setText(`this level: ${this.levelDeaths}`);
+    const max = Upgrades.MAX_LEVEL, lvl = this.bounceLevel;
+    this.meterLabel.setText(lvl >= max ? `BOUNCE LV ${lvl}/${max}  MAX!` : `BOUNCE LV ${lvl}/${max}`);
+    const g = this.meterGfx.clear();
+    for (let i = 0; i < max; i++) {
+      const x = 632 + i * 38, y = 40;
+      g.fillStyle(0x000000, 0.35).fillRoundedRect(x, y, 32, 16, 6);
+      if (i < lvl) {
+        g.fillStyle(Upgrades.color(i + 1), 1).fillRoundedRect(x, y, 32, 16, 6);
+        g.fillStyle(0xffffff, 0.45).fillRoundedRect(x + 4, y + 3, 24, 4, 2);
+      }
+    }
+    this.statText.setText(Upgrades.summary(lvl));
   }
 
   buildLevel(L) {
@@ -100,13 +143,34 @@ class GameScene extends Phaser.Scene {
     if (this.dead || this.finished) return;
     this.dead = true;
     this.player.hide();
+    this.levelDeaths++;
+    this.registry.set('totalDeaths', this.registry.get('totalDeaths') + 1);
+    this.leveledUp = this.bounceLevel < Upgrades.MAX_LEVEL;
+    if (this.leveledUp) this.bounceLevel++;
+    this.updateHud();
     this.time.delayedCall(600, () => this.respawn());
   }
 
   respawn() {
     const s = this.level.start;
+    this.player.setStats(Upgrades.stats(this.bounceLevel));
+    this.player.setColor(Upgrades.color(this.bounceLevel));
     this.player.respawnAt(s.x, s.y);
     this.dead = false;
+    this.showUpgradeText();
+  }
+
+  showUpgradeText() {
+    const msg = this.leveledUp
+      ? (this.bounceLevel >= Upgrades.MAX_LEVEL ? 'MAX BOUNCE! The rest is skill.' : `BOUNCE UP!  LV ${this.bounceLevel}`)
+      : 'Bounce maxed - you got this!';
+    const view = this.cameras.main.worldView;
+    const tx = Phaser.Math.Clamp(this.player.view.x, view.x + 180, view.right - 180);
+    const t = this.add.text(tx, this.player.view.y - 40, msg, {
+      fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '22px', color: '#ffffff',
+      stroke: '#22223b', strokeThickness: 6,
+    }).setOrigin(0.5).setDepth(50);
+    this.tweens.add({ targets: t, y: t.y - 50, alpha: 0, duration: 1300, ease: 'Cubic.out', onComplete: () => t.destroy() });
   }
 
   reachGoal() {
