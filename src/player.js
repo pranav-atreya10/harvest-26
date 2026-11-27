@@ -28,15 +28,17 @@ class Player {
     this.gfx = scene.add.graphics();
     this.face = scene.add.container(0, -2);
     const eyes = scene.add.graphics();
-    eyes.fillStyle(0xffffff, 1).fillCircle(-5, 0, 4.5).fillCircle(5, 0, 4.5);
+    eyes.fillStyle(0xffffff, 1).fillCircle(-5, 0, 4.8).fillCircle(5, 0, 4.8);
     this.pupils = scene.add.graphics();
-    this.pupils.fillStyle(COLORS.ink, 1).fillCircle(-5, 0.5, 2.3).fillCircle(5, 0.5, 2.3);
+    this.pupils.fillStyle(COLORS.ink, 1).fillCircle(-4.4, 0.6, 2.6).fillCircle(5.6, 0.6, 2.6);
+    this.pupils.fillStyle(0xffffff, 1).fillCircle(-3.6, -0.5, 0.9).fillCircle(6.4, -0.5, 0.9);
     this.face.add([eyes, this.pupils]);
     this.ball.add([this.gfx, this.face]);
     this.view.add([this.aura, this.ball]);
     this.color = COLORS.ball;
     this.redraw();
     this.squashTween = null;
+    this.startBlinking();
 
     this.resetState();
   }
@@ -64,11 +66,18 @@ class Player {
   setColor(color) { this.color = color; this.redraw(); }
 
   redraw() {
-    const g = this.gfx, r = PLAYER.radius;
-    g.clear();
-    g.fillStyle(COLORS.ink, 1).fillCircle(0, 0, r + 2);
-    g.fillStyle(this.color, 1).fillCircle(0, 0, r);
-    g.fillStyle(0xffffff, 0.65).fillCircle(-6, -6, 4.5);
+    this.gfx.clear();
+    Textures.drawBall(this.gfx, 0, 0, PLAYER.radius, this.color, 'none');
+  }
+
+  // Blink every few seconds -- small thing, makes the ball feel alive.
+  startBlinking() {
+    const blink = () => {
+      if (!this.face.scene) return;
+      this.scene.tweens.add({ targets: this.face, scaleY: 0.1, duration: 70, yoyo: true });
+      this.scene.time.delayedCall(Phaser.Math.Between(1800, 4200), blink);
+    };
+    this.scene.time.delayedCall(1500, blink);
   }
 
   get body() { return this.sprite.body; }

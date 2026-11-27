@@ -68,9 +68,76 @@ const Sfx = (() => {
   const notes = (freqs, { type = 'triangle', step = 0.07, dur = 0.16, vol = 0.18 } = {}) =>
     freqs.forEach((f, i) => tone({ type, f0: f, dur, vol, delay: i * step }));
 
+  // ---- background music: a tiny chiptune loop scheduled ahead of time ----
+  const music = { on: false, step: 0, next: 0, timer: null, gain: null };
+  const BPM = 132, STEP = 60 / BPM / 4;                 // 16th notes
+  const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+  // C - G - Am - F, two bars each
+  const CHORDS = [[48, 60, 64, 67], [43, 59, 62, 67], [45, 60, 64, 69], [41, 60, 65, 69]];
+  const ARP = [0, 1, 2, 3, 2, 1, 2, 3];
+  const MELODY = [72, -1, 76, -1, 79, -1, 76, 74, 72, -1, 74, -1, 76, -1, -1, -1,
+                  71, -1, 74, -1, 79, -1, 77, 76, 74, -1, -1, -1, 71, -1, 74, -1,
+                  72, -1, 76, -1, 81, -1, 79, 76, 77, -1, 76, -1, 72, -1, -1, -1,
+                  69, -1, 72, -1, 77, -1, 76, 74, 72, -1, 71, -1, 72, -1, -1, -1];
+
+  function mnote(type, f, t, dur, vol) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(music.gain);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  function hat(t, vol) {
+    const len = Math.floor(ctx.sampleRate * 0.04);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = buf; f.type = 'highpass'; f.frequency.value = 7000; g.gain.value = vol;
+    src.connect(f).connect(g).connect(music.gain); src.start(t);
+  }
+
+  function scheduleStep(i, t) {
+    const bar = Math.floor(i / 16) % 8, s16 = i % 16;
+    const chord = CHORDS[Math.floor(bar / 2)];
+    if (s16 % 4 === 0) {                                   // kick-ish thump + bass
+      mnote('sine', 110, t, 0.12, 0.5);
+      mnote('triangle', midi(chord[0] - 12 + (s16 === 8 ? 12 : 0)), t, STEP * 3.5, 0.35);
+    }
+    if (s16 % 2 === 1) hat(t, 0.12);
+    mnote('square', midi(chord[ARP[s16 % 8]] + 12), t, STEP * 0.9, 0.035);
+    const m = MELODY[(i % 128) % 64];
+    if (m > 0 && bar >= 2) mnote('triangle', midi(m), t, STEP * 1.8, 0.12);
+  }
+
+  function musicLoop() {
+    if (!ctx) return;
+    while (music.next < ctx.currentTime + 0.15) {
+      scheduleStep(music.step, music.next);
+      music.step++;
+      music.next += STEP;
+    }
+  }
+
+  function startMusic() {
+    if (!ctx || music.on) return;
+    music.on = true;
+    if (!music.gain) { music.gain = ctx.createGain(); music.gain.connect(master); }
+    music.gain.gain.value = muted ? 0 : 0.32;
+    music.next = ctx.currentTime + 0.05;
+    music.timer = setInterval(musicLoop, 40);
+  }
+
   return {
     init,
-    toggleMute() { muted = !muted; return muted; },
+    startMusic,
+    toggleMute() {
+      muted = !muted;
+      if (music.gain) music.gain.gain.value = muted ? 0 : 0.32;
+      return muted;
+    },
     isMuted: () => muted,
 
     // power 0..1: how hard you landed
@@ -113,6 +180,24 @@ const Sfx = (() => {
     click() {
       if (!ok()) return;
       tone({ type: 'square', f0: 600, f1: 900, dur: 0.06, vol: 0.06 });
+    },
+    tick() {
+      if (!ok()) return;
+      tone({ type: 'triangle', f0: 880, f1: 1100, dur: 0.05, vol: 0.06 });
+    },
+    star() {
+      if (!ok()) return;
+      notes([1047, 1319, 1568, 2093], { type: 'sine', step: 0.045, dur: 0.18, vol: 0.13 });
+    },
+    starSlot(i) {
+      if (!ok()) return;
+      tone({ type: 'triangle', f0: 660 * Math.pow(1.26, i), dur: 0.25, vol: 0.16 });
+      tone({ f0: 1320 * Math.pow(1.26, i), dur: 0.35, vol: 0.06, delay: 0.03 });
+    },
+    crumble() {
+      if (!ok()) return;
+      noise({ dur: 0.3, vol: 0.25, freq: 350, q: 0.8 });
+      tone({ type: 'square', f0: 140, f1: 60, dur: 0.2, vol: 0.05 });
     },
   };
 })();

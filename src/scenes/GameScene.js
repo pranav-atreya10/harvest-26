@@ -1,4 +1,5 @@
 // The main gameplay scene: builds a level from LEVELS data and runs it.
+// The HUD lives in UIScene, which runs on top of this one.
 class GameScene extends Phaser.Scene {
   constructor() { super('Game'); }
 
@@ -9,78 +10,95 @@ class GameScene extends Phaser.Scene {
     this.levelDeaths = 0;
     this.bounceLevel = 0; // resets every level, so each level is earned
     this.riding = null;
+    this.elapsed = 0;
+    this.camLook = 0;
   }
 
   create() {
     const L = LEVELS[this.levelIndex];
     this.level = L;
+    this.theme = THEMES[L.theme] || THEMES.meadow;
+    this.starsGot = (L.stars || []).map(() => false);
 
     // world: open at the bottom (falling = death) and at the top (pads can launch you high)
     this.physics.world.setBounds(0, -600, L.width, 540 + 1200);
     this.physics.world.setBoundsCollision(true, true, false, false);
-    this.cameras.main.setBounds(0, 0, L.width, 540);
-    this.cameras.main.fadeIn(300, 27, 19, 64);
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, L.width, 540);
+    cam.fadeIn(350, 43, 34, 80);
 
-    Textures.drawBackground(this, L.width, L.sky);
+    Textures.drawBackground(this, L.width, this.theme);
     this.buildLevel(L);
     this.buildParticles();
 
     this.player = new Player(this, L.start.x, L.start.y, Upgrades.stats(0));
     this.player.setColor(Upgrades.color(0));
 
-    this.physics.add.collider(this.player.sprite, this.solids);
-    this.physics.add.collider(this.player.sprite, this.movers, (spr, mover) => {
-      if (spr.body.touching.down) this.riding = mover;
+    const spr = this.player.sprite;
+    this.physics.add.collider(spr, this.solids);
+    this.physics.add.collider(spr, this.movers, (s, mover) => {
+      if (s.body.touching.down) this.riding = mover;
     });
-    this.physics.add.collider(this.player.sprite, this.pads, (spr, pad) => {
-      if (spr.body.touching.down || spr.body.blocked.down) this.player.padHit = pad;
+    this.physics.add.collider(spr, this.pads, (s, pad) => {
+      if (s.body.touching.down || s.body.blocked.down) this.player.padHit = pad;
     });
-    this.physics.add.overlap(this.player.sprite, this.hazards, () => this.killPlayer());
-    this.physics.add.overlap(this.player.sprite, this.goalZone, () => this.reachGoal());
+    this.physics.add.collider(spr, this.crumbles, (s, c) => {
+      if ((s.body.touching.down || s.body.blocked.down) && c.state === 'idle') this.startCrumble(c);
+    });
+    this.physics.add.overlap(spr, this.hazards, () => this.killPlayer());
+    this.physics.add.overlap(spr, this.saws, () => this.killPlayer());
+    this.physics.add.overlap(spr, this.starGroup, (s, star) => this.collectStar(star));
+    this.physics.add.overlap(spr, this.goalZone, () => this.reachGoal());
 
-    this.cameras.main.startFollow(this.player.sprite, true, 0.12, 0.12);
+    cam.startFollow(spr, true, 0.12, 0.12);
 
-    this.keys = this.input.keyboard.addKeys('LEFT,RIGHT,UP,A,D,W,SPACE,R,M,ESC');
+    this.keys = this.input.keyboard.addKeys('LEFT,RIGHT,UP,A,D,W,SPACE,R,M');
+    // don't let the key that closed the pause menu count as a jump
+    this.events.on('resume', () => Object.values(this.keys).forEach(k => k.reset()));
 
-    this.buildHud();
-    this.showBanner();
+    this.scene.launch('UI', { game: this });
+    this.events.once('shutdown', () => this.scene.stop('UI'));
   }
 
   // ---------- level building ----------
   buildLevel(L) {
+    const th = this.theme;
     this.solids = this.physics.add.staticGroup();
     for (const [x, y, w, h] of L.ground) {
-      this.solids.create(x + w / 2, y + h / 2, Textures.block(this, 'ground', w, h));
+      this.solids.create(x + w / 2, y + h / 2, Textures.block(this, 'ground', w, h, th));
     }
-    for (const [x, y, w] of L.platforms) {
-      const p = this.solids.create(x + w / 2, y + 10, Textures.block(this, 'plat', w, 20));
-      Object.assign(p.body.checkCollision, { down: false, left: false, right: false });
+    const oneWay = (body) => Object.assign(body.checkCollision, { down: false, left: false, right: false });
+    for (const [x, y, w] of L.platforms || []) {
+      oneWay(this.solids.create(x + w / 2, y + 10, Textures.block(this, 'plat', w, 20)).body);
+    }
+
+    // crumbling ledges
+    this.crumbles = this.physics.add.staticGroup();
+    for (const [x, y, w] of L.crumbles || []) {
+      const c = this.crumbles.create(x + w / 2, y + 10, Textures.block(this, 'crumble', w, 20));
+      oneWay(c.body);
+      c.state = 'idle';
+      c.home = { x: c.x, y: c.y };
     }
 
     // moving platforms: immovable bodies that go back and forth between two points
     this.movers = this.physics.add.group({ allowGravity: false, immovable: true });
-    for (const m of L.movers) {
-      const img = this.movers.create(m.x + m.w / 2, m.y + 10, Textures.block(this, 'mover', m.w, 20));
+    for (const m of L.movers || []) {
+      const img = this.movers.create(m.x + m.w / 2, m.y + 10, Textures.block(this, 'mover-' + m.axis, m.w, 20));
       img.body.setAllowGravity(false).setImmovable(true);
-      Object.assign(img.body.checkCollision, { down: false, left: false, right: false });
+      oneWay(img.body);
       const a = m.axis === 'x' ? m.x + m.w / 2 : m.y + 10;
       const b = m.axis === 'x' ? m.to + m.w / 2 : m.to + 10;
       img.path = { axis: m.axis, min: Math.min(a, b), max: Math.max(a, b), speed: m.speed };
       const dir = b > a ? 1 : -1;
       if (m.axis === 'x') img.body.setVelocityX(dir * m.speed); else img.body.setVelocityY(dir * m.speed);
-      // dotted rail so you can see where it goes
-      const rail = this.add.graphics().setDepth(-1);
-      rail.fillStyle(0xffffff, 0.55);
-      const len = Math.abs(b - a);
-      for (let d = 0; d <= len; d += 14) {
-        const p = Math.min(a, b) + d;
-        if (m.axis === 'x') rail.fillCircle(p, m.y + 10, 2.5); else rail.fillCircle(m.x + m.w / 2, p, 2.5);
-      }
+      if (m.axis === 'x') this.rail(Math.min(a, b), m.y + 10, Math.max(a, b), m.y + 10);
+      else this.rail(m.x + m.w / 2, Math.min(a, b), m.x + m.w / 2, Math.max(a, b));
     }
 
     // bounce pads
     this.pads = this.physics.add.staticGroup();
-    for (const [x, y, w] of L.pads) {
+    for (const [x, y, w] of L.pads || []) {
       const pad = this.pads.create(x + w / 2, y - 7, Textures.block(this, 'pad', w, 14));
       pad.setOrigin(0.5, 1).setY(y);  // squash from the bottom
       pad.refreshBody();
@@ -89,122 +107,159 @@ class GameScene extends Phaser.Scene {
     // spikes: drawn with graphics; the deadly zone is a bit smaller than the art (forgiving)
     this.hazards = [];
     const sg = this.add.graphics().setDepth(5);
-    for (const [x, y, w, dir] of L.spikes) {
+    for (const [x, y, w, dir] of L.spikes || []) {
       Textures.drawSpikes(sg, x, y, w, dir);
       const z = this.add.zone(x + w / 2, dir === 'up' ? y - 7 : y + 7, w - 8, 12);
       this.physics.add.existing(z, true);
       this.hazards.push(z);
     }
 
+    // spinning saw blades
+    this.saws = this.physics.add.group({ allowGravity: false });
+    for (const sw of L.saws || []) {
+      const saw = this.saws.create(sw.x, sw.y, 'saw').setDepth(6);
+      saw.body.setAllowGravity(false).setCircle(18, 10, 10);
+      saw.body.moves = false; // the tween moves it; the body just follows
+      this.tweens.add({ targets: saw, angle: 360, duration: 700, repeat: -1 });
+      if (sw.tx !== undefined) {
+        this.rail(sw.x, sw.y, sw.tx, sw.ty);
+        this.tweens.add({ targets: saw, x: sw.tx, y: sw.ty, duration: sw.ms, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      }
+    }
+
+    // collectible stars
+    this.starGroup = this.physics.add.staticGroup();
+    (L.stars || []).forEach(([x, y], i) => {
+      const glow = this.add.image(x, y, 'glow').setTint(0xfff3a3).setAlpha(0.7).setScale(1.1).setDepth(3);
+      const star = this.starGroup.create(x, y, 'star').setDepth(4);
+      star.body.setSize(26, 26);
+      star.index = i;
+      star.glow = glow;
+      this.tweens.add({ targets: [star, glow], y: y - 6, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.inOut', delay: i * 200 });
+      this.tweens.add({ targets: star, scaleX: 0.75, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      this.tweens.add({ targets: glow, scale: 1.4, alpha: 0.35, duration: 900, yoyo: true, repeat: -1 });
+    });
+
     // goal flag
     const { x: gx, y: gy } = L.goal;
+    this.add.image(gx + 10, gy - 70, 'glow').setScale(3).setAlpha(0.5).setDepth(2);
     const pole = this.add.graphics().setDepth(4);
-    pole.fillStyle(COLORS.ink, 1).fillRect(gx - 3, gy - 120, 6, 120).fillCircle(gx, gy - 122, 7);
-    pole.fillStyle(0xffffff, 1).fillRect(gx - 1, gy - 118, 2, 116);
-    pole.fillStyle(0xffd60a, 1).fillCircle(gx, gy - 122, 4.5);
+    pole.fillStyle(COLORS.ink, 1).fillRoundedRect(gx - 4, gy - 124, 8, 124, 3).fillCircle(gx, gy - 126, 8);
+    pole.fillStyle(0xffffff, 1).fillRect(gx - 1.5, gy - 120, 3, 118);
+    pole.fillStyle(0xffd60a, 1).fillCircle(gx, gy - 126, 5);
     const flag = this.add.graphics().setDepth(4);
-    flag.fillStyle(COLORS.ink, 1).fillTriangle(0, -2, 62, 20, 0, 42);
-    flag.fillStyle(COLORS.flag, 1).fillTriangle(2, 2, 54, 20, 2, 38);
-    flag.fillStyle(0xffffff, 0.35).fillTriangle(2, 2, 54, 20, 2, 12);
-    flag.setPosition(gx + 2, gy - 118);
-    this.tweens.add({ targets: flag, scaleX: 0.8, duration: 450, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    flag.fillStyle(COLORS.ink, 1).fillTriangle(0, -3, 66, 21, 0, 45);
+    flag.fillStyle(COLORS.flag, 1).fillTriangle(2, 2, 56, 21, 2, 40);
+    flag.fillStyle(0xffffff, 0.3).fillTriangle(2, 2, 56, 21, 2, 12);
+    flag.fillStyle(0xffffff, 1).fillCircle(18, 21, 6);
+    flag.setPosition(gx + 3, gy - 120);
+    this.tweens.add({ targets: flag, scaleX: 0.82, duration: 450, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     this.flag = flag;
     this.goalPos = { x: gx, y: gy };
     this.goalZone = this.add.zone(gx + 10, gy - 60, 50, 120);
     this.physics.add.existing(this.goalZone, true);
 
-    // tutorial hints
+    // tutorial hints, on little signboards
     for (const [x, y, text] of L.hints || []) {
-      this.add.text(x, y, text, {
-        fontFamily: 'Arial, sans-serif', fontSize: '20px', color: '#22223b', align: 'center',
-        fontStyle: 'bold',
-      }).setOrigin(0.5).setAlpha(0.75).setDepth(1);
+      const t = this.add.text(x, y, text, {
+        fontFamily: FONT, fontSize: '19px', color: '#2b2250', align: 'center', fontStyle: '700',
+        backgroundColor: 'rgba(255,255,255,0.78)', padding: { x: 12, y: 6 },
+      }).setOrigin(0.5).setDepth(1);
+      this.tweens.add({ targets: t, y: y - 4, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    }
+  }
+
+  rail(x1, y1, x2, y2) {
+    const g = this.add.graphics().setDepth(-1);
+    const len = Phaser.Math.Distance.Between(x1, y1, x2, y2);
+    for (let d = 0; d <= len; d += 14) {
+      const t = len ? d / len : 0;
+      g.fillStyle(0xffffff, 0.6).fillCircle(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, 2.5);
     }
   }
 
   buildParticles() {
     const cfg = (extra) => Object.assign({ emitting: false, lifespan: 500, scale: { start: 0.8, end: 0 } }, extra);
     this.dust = this.add.particles(0, 0, 'dot', cfg({
-      speed: { min: 30, max: 120 }, angle: { min: 200, max: 340 }, lifespan: 380,
-      scale: { start: 0.6, end: 0 }, alpha: { start: 0.9, end: 0 }, tint: 0xffffff, gravityY: 200,
+      speed: { min: 30, max: 130 }, angle: { min: 200, max: 340 }, lifespan: 400,
+      scale: { start: 0.7, end: 0 }, alpha: { start: 0.9, end: 0 }, tint: 0xffffff, gravityY: 200,
     })).setDepth(9);
     this.burst = this.add.particles(0, 0, 'dot', cfg({
-      speed: { min: 150, max: 520 }, lifespan: 750, gravityY: 900, scale: { start: 1.1, end: 0.2 },
+      speed: { min: 150, max: 560 }, lifespan: 800, gravityY: 900, scale: { start: 1.2, end: 0.2 },
     })).setDepth(20);
     this.ring = this.add.particles(0, 0, 'dot', cfg({
       speed: { min: 220, max: 260 }, lifespan: 420, scale: { start: 0.9, end: 0 },
       tint: [0xffffff, 0xffd60a, 0x9bf6ff],
     })).setDepth(20);
+    this.sparkle = this.add.particles(0, 0, 'dot', cfg({
+      speed: { min: 60, max: 260 }, lifespan: 600, scale: { start: 0.8, end: 0 },
+      tint: [0xffd60a, 0xffffff, 0xfff3a3],
+    })).setDepth(20);
     this.confetti = this.add.particles(0, 0, 'dot', cfg({
-      speed: { min: 200, max: 600 }, angle: { min: 220, max: 320 }, lifespan: 1600, gravityY: 600,
-      scale: { start: 0.9, end: 0.3 }, rotate: { min: 0, max: 360 },
+      speed: { min: 200, max: 650 }, angle: { min: 220, max: 320 }, lifespan: 1700, gravityY: 600,
+      scale: { start: 0.9, end: 0.3 },
       tint: [0xff006e, 0xffd60a, 0x2ec4b6, 0x8338ec, 0x3a86ff, 0xff5e5b],
     })).setDepth(20);
+    // motion trail behind the ball when it's moving fast
+    this.trail = this.add.particles(0, 0, 'dot', {
+      emitting: false, frequency: 22, lifespan: 260, scale: { start: 2.2, end: 0.3 }, alpha: { start: 0.35, end: 0 },
+    }).setDepth(9);
+    // floating sparkles in the air
+    this.add.particles(0, 0, 'dot', {
+      x: { min: 0, max: 960 }, y: { min: 300, max: 560 }, speedY: { min: -25, max: -10 }, speedX: { min: -8, max: 8 },
+      lifespan: 7000, frequency: 280, scale: { min: 0.15, max: 0.4 }, alpha: { start: 0.7, end: 0 },
+    }).setScrollFactor(0).setDepth(-60);
   }
 
   dustPuff(x, y, n) { this.dust.explode(n, x, y); }
 
   padBoing(pad) {
     this.tweens.add({ targets: pad, scaleY: 0.45, scaleX: 1.15, duration: 70, yoyo: true, ease: 'Quad.Out' });
-    this.ring.explode(10, pad.x, pad.y - 14);
+    this.ring.explode(12, pad.x, pad.y - 14);
+    const cam = this.cameras.main;
+    cam.zoom = 1.035;
+    this.tweens.add({ targets: cam, zoom: 1, duration: 260, ease: 'Quad.Out' });
   }
 
-  // ---------- HUD: death counter + bounce meter ----------
-  buildHud() {
-    const font = 'Arial Black, Arial, sans-serif';
-    const hud = this.add.container(0, 0).setScrollFactor(0).setDepth(100);
-    const panel = this.add.graphics();
-    panel.fillStyle(0x22223b, 0.6).fillRoundedRect(12, 10, 190, 62, 12).fillRoundedRect(618, 10, 330, 74, 12);
-    hud.add(panel);
-
-    this.deathText = this.add.text(26, 16, '', { fontFamily: font, fontSize: '26px', color: '#ffffff' });
-    this.levelDeathText = this.add.text(27, 48, '', { fontFamily: 'Arial, sans-serif', fontSize: '15px', color: '#ffd6e0' });
-    this.levelLabel = this.add.text(410, 18, `LEVEL ${this.levelIndex + 1}/${LEVELS.length}  ·  ${this.level.name}`, {
-      fontFamily: font, fontSize: '18px', color: '#ffffff', stroke: '#22223b', strokeThickness: 5,
-    }).setOrigin(0.5, 0);
-    this.meterLabel = this.add.text(632, 16, '', { fontFamily: font, fontSize: '16px', color: '#ffffff' });
-    this.meterGfx = this.add.graphics();
-    this.statText = this.add.text(632, 62, '', { fontFamily: 'Arial, sans-serif', fontSize: '13px', color: '#d8f3ff', fontStyle: 'bold' });
-    this.helpText = this.add.text(14, 530, '', {
-      fontFamily: 'Arial, sans-serif', fontSize: '13px', color: '#ffffff', fontStyle: 'bold',
-      stroke: '#22223b', strokeThickness: 4,
-    }).setOrigin(0, 1).setAlpha(0.85);
-    hud.add([this.deathText, this.levelDeathText, this.levelLabel, this.meterLabel, this.meterGfx, this.statText, this.helpText]);
-    this.hud = hud;
-    this.updateHud();
+  // ---------- crumbling ledges ----------
+  startCrumble(c) {
+    c.state = 'shaking';
+    Sfx.crumble();
+    this.dust.explode(6, c.x, c.y);
+    c.shake = this.tweens.add({ targets: c, x: c.home.x + 2, duration: 40, yoyo: true, repeat: 6 });
+    c.fallTimer = this.time.delayedCall(560, () => {
+      c.state = 'gone';
+      c.body.enable = false;
+      this.dust.explode(10, c.x, c.y + 6);
+      c.fall = this.tweens.add({ targets: c, y: c.home.y + 60, alpha: 0, angle: 8, duration: 420, ease: 'Quad.In' });
+      c.backTimer = this.time.delayedCall(2200, () => this.restoreCrumble(c));
+    });
   }
 
-  updateHud() {
-    const total = this.registry.get('totalDeaths');
-    this.deathText.setText(`DEATHS  ${total}`);
-    this.levelDeathText.setText(`this level: ${this.levelDeaths}`);
-    const max = Upgrades.MAX_LEVEL, lvl = this.bounceLevel;
-    this.meterLabel.setText(lvl >= max ? `BOUNCE LV ${lvl}/${max}  MAX!` : `BOUNCE LV ${lvl}/${max}`);
-    const g = this.meterGfx.clear();
-    for (let i = 0; i < max; i++) {
-      const x = 632 + i * 38, y = 40;
-      g.fillStyle(0x000000, 0.35).fillRoundedRect(x, y, 32, 16, 6);
-      if (i < lvl) {
-        g.fillStyle(Upgrades.color(i + 1), 1).fillRoundedRect(x, y, 32, 16, 6);
-        g.fillStyle(0xffffff, 0.45).fillRoundedRect(x + 4, y + 3, 24, 4, 2);
-      }
+  restoreCrumble(c) {
+    [c.shake, c.fall].forEach(t => t && t.stop());
+    [c.fallTimer, c.backTimer].forEach(t => t && t.remove(false));
+    c.setPosition(c.home.x, c.home.y).setAngle(0).setAlpha(1);
+    c.body.enable = true;
+    c.refreshBody();
+    if (c.state !== 'idle') {
+      c.setScale(0.6);
+      this.tweens.add({ targets: c, scale: 1, duration: 300, ease: 'Back.Out' });
     }
-    this.statText.setText(Upgrades.summary(lvl));
-    this.helpText.setText(`R: pop & retry    M: ${Sfx.isMuted() ? 'unmute (muted)' : 'mute'}    ESC: menu`);
+    c.state = 'idle';
   }
 
-  bump(target) {
-    target.setScale(1.35);
-    this.tweens.add({ targets: target, scale: 1, duration: 350, ease: 'Back.Out' });
-  }
-
-  showBanner() {
-    const t = this.add.text(480, 250, `${this.levelIndex + 1}. ${this.level.name}`, {
-      fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '48px', color: '#ffffff',
-      stroke: '#22223b', strokeThickness: 10,
-    }).setOrigin(0.5).setScrollFactor(0).setDepth(120).setScale(0.2);
-    this.tweens.add({ targets: t, scale: 1, duration: 450, ease: 'Back.Out' });
-    this.tweens.add({ targets: t, alpha: 0, y: 220, delay: 1300, duration: 500, onComplete: () => t.destroy() });
+  // ---------- stars ----------
+  collectStar(star) {
+    if (this.starsGot[star.index]) return;
+    this.starsGot[star.index] = true;
+    star.body.enable = false;
+    Sfx.star();
+    this.sparkle.explode(18, star.x, star.y);
+    this.tweens.killTweensOf([star, star.glow]);
+    this.tweens.add({ targets: star, y: star.y - 50, scale: 2, alpha: 0, angle: 180, duration: 500, ease: 'Cubic.Out', onComplete: () => star.destroy() });
+    this.tweens.add({ targets: star.glow, scale: 3, alpha: 0, duration: 400, onComplete: () => star.glow.destroy() });
+    this.events.emit('star', star.index);
   }
 
   // ---------- game loop ----------
@@ -223,10 +278,10 @@ class GameScene extends Phaser.Scene {
     const dt = Math.min(delta, 50) / 1000;
     this.updateMovers();
 
-    if (Phaser.Input.Keyboard.JustDown(this.keys.M)) { Sfx.toggleMute(); this.updateHud(); }
-    if (Phaser.Input.Keyboard.JustDown(this.keys.ESC)) { this.scene.start('Title'); return; }
-    if (this.finished) this.player.syncView();
-    if (this.dead || this.finished) return;
+    if (Phaser.Input.Keyboard.JustDown(this.keys.M)) Sfx.toggleMute();
+    if (this.finished) { this.player.syncView(); return; }
+    this.elapsed += dt;
+    if (this.dead) return;
 
     // carry the ball along with the moving platform it's standing on
     if (this.riding) {
@@ -234,6 +289,14 @@ class GameScene extends Phaser.Scene {
       this.riding = null;
     }
     this.player.update(dt, this.readInput());
+
+    // trail + camera look-ahead in the direction you're rolling
+    const body = this.player.body;
+    this.trail.emitting = body.speed > 330;
+    this.trail.setParticleTint(this.player.color);
+    this.trail.setPosition(body.center.x, body.center.y);
+    this.camLook = Phaser.Math.Linear(this.camLook, Phaser.Math.Clamp(-body.velocity.x * 0.3, -90, 90), 0.04);
+    this.cameras.main.setFollowOffset(this.camLook, 0);
 
     if (this.player.sprite.y > 620) this.killPlayer();
     if (Phaser.Input.Keyboard.JustDown(this.keys.R)) this.killPlayer();
@@ -259,26 +322,29 @@ class GameScene extends Phaser.Scene {
     const { x, y } = this.player.body.center;
     const deathY = Math.min(y, 540);
     this.player.hide();
+    this.trail.emitting = false;
 
     Sfx.death();
     this.cameras.main.shake(260, 0.014);
     this.cameras.main.flash(120, 255, 255, 255);
     this.burst.setParticleTint(this.player.color);
-    this.burst.explode(26, x, deathY);
+    this.burst.explode(28, x, deathY);
     this.dust.explode(10, x, deathY);
+    const ghost = this.add.image(x, deathY, 'ballPoppedWhite').setDepth(21).setTint(this.player.color);
+    this.tweens.add({ targets: ghost, y: deathY - 60, alpha: 0, angle: 40, duration: 600, ease: 'Cubic.Out', onComplete: () => ghost.destroy() });
 
     this.levelDeaths++;
     this.registry.set('totalDeaths', this.registry.get('totalDeaths') + 1);
     this.leveledUp = this.bounceLevel < Upgrades.MAX_LEVEL;
     if (this.leveledUp) this.bounceLevel++;
-    this.updateHud();
-    this.bump(this.deathText);
+    this.events.emit('death');
 
     this.time.delayedCall(650, () => this.respawn());
   }
 
   respawn() {
     const s = this.level.start;
+    this.crumbles.getChildren().forEach(c => this.restoreCrumble(c));
     this.player.setStats(Upgrades.stats(this.bounceLevel));
     this.player.setColor(Upgrades.color(this.bounceLevel));
     this.player.respawnAt(s.x, s.y);
@@ -288,11 +354,9 @@ class GameScene extends Phaser.Scene {
     this.ring.explode(18, s.x, s.y);
     this.burst.setParticleTint(Upgrades.color(this.bounceLevel));
     this.burst.explode(12, s.x, s.y);
-    if (this.leveledUp) {
-      this.time.delayedCall(180, () => Sfx.upgrade());
-      this.bump(this.meterLabel);
-    }
+    if (this.leveledUp) this.time.delayedCall(180, () => Sfx.upgrade());
     this.showUpgradeText();
+    this.events.emit('respawn', this.leveledUp);
   }
 
   showUpgradeText() {
@@ -301,32 +365,40 @@ class GameScene extends Phaser.Scene {
       : 'Bounce maxed - you got this!';
     const view = this.cameras.main.worldView;
     const tx = Phaser.Math.Clamp(this.player.view.x, view.x + 180, view.right - 180);
-    const t = this.add.text(tx, this.player.view.y - 40, msg, {
-      fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '22px', color: '#ffffff',
-      stroke: '#22223b', strokeThickness: 6,
-    }).setOrigin(0.5).setDepth(50);
-    this.tweens.add({ targets: t, y: t.y - 50, alpha: 0, duration: 1300, ease: 'Cubic.out', onComplete: () => t.destroy() });
+    const t = UI.text(this, tx, this.player.view.y - 44, msg, 26, '#ffffff').setDepth(50).setScale(0.3);
+    this.tweens.add({ targets: t, scale: 1, duration: 300, ease: 'Back.Out' });
+    this.tweens.add({ targets: t, y: t.y - 50, alpha: 0, delay: 500, duration: 900, ease: 'Cubic.In', onComplete: () => t.destroy() });
   }
 
   // ---------- winning ----------
   reachGoal() {
     if (this.finished || this.dead) return;
     this.finished = true;
+    this.trail.emitting = false;
     const body = this.player.body;
-    body.setVelocity(0, -350);
-    body.setAllowGravity(true);
+    body.setVelocity(0, -380);
     Sfx.win();
-    this.confetti.explode(60, this.goalPos.x, this.goalPos.y - 120);
+    this.confetti.explode(70, this.goalPos.x, this.goalPos.y - 120);
     this.tweens.add({ targets: this.flag, y: this.flag.y - 10, duration: 120, yoyo: true, repeat: 2 });
     this.player.squashBy(-0.4, 500);
+    this.cameras.main.zoomTo(1.12, 900, 'Sine.easeInOut');
+    this.events.emit('finish');
 
-    const deaths = this.registry.get('levelDeaths');
-    deaths[this.levelIndex] = this.levelDeaths;
-    this.time.delayedCall(1300, () => {
-      this.cameras.main.fadeOut(300, 27, 19, 64);
+    const stars = this.starsGot.filter(Boolean).length;
+    const reg = this.registry;
+    for (const [key, val] of [['levelDeaths', this.levelDeaths], ['levelTimes', this.elapsed], ['levelStars', stars]]) {
+      const arr = reg.get(key) || [];
+      arr[this.levelIndex] = val;
+      reg.set(key, arr);
+    }
+    const result = Save.complete(this.levelIndex, stars, this.elapsed, this.levelDeaths);
+
+    this.time.delayedCall(1400, () => {
+      this.cameras.main.fadeOut(300, 43, 34, 80);
       this.cameras.main.once('camerafadeoutcomplete', () => {
         this.scene.start('LevelComplete', {
           level: this.levelIndex, deaths: this.levelDeaths, bounceLevel: this.bounceLevel,
+          stars, starsTotal: this.starsGot.length, time: this.elapsed, newBest: result.newBestTime,
         });
       });
     });

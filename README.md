@@ -13,8 +13,10 @@ Open `index.html` in any modern browser. That's it: no install, no build step, n
 | ← → or A D | Roll left / right |
 | SPACE (or ↑ / W) | Jump. Hold for a higher jump, tap for a short hop |
 | R | Pop on purpose and respawn (counts as a death, and gives you an upgrade) |
-| M | Mute / unmute |
-| ESC | Back to the title screen |
+| M | Mute / unmute (sound effects + music) |
+| ESC / P | Pause menu (resume, restart, level select) |
+
+Menus work with the keyboard (arrows + SPACE/ENTER) or the mouse.
 
 **Tip: the bounce-jump.** The ball always bounces a little when it lands. Press jump right as you land to keep part of that bounce and go a bit higher.
 
@@ -34,6 +36,15 @@ Open `index.html` in any modern browser. That's it: no install, no build step, n
 | Air control | 55% | +4.5% | 91% |
 | Bounce-pad launch | 820 | +22 | 996 |
 
+## Things to find and dodge
+
+- ⭐ **Stars**: 3 hidden in every level (24 total). Your best stars and times are saved in the browser.
+- 🔺 **Spikes**: pop on touch.
+- ⚙️ **Saw blades**: spin and slide along a dotted track. Time your move.
+- 🟫 **Cracked ledges**: crumble a moment after you land, then grow back.
+- 🟦 **Moving platforms**: carry you along.
+- 🟨 **Bounce pads**: MEGA BOING. They get stronger as your bounce level rises.
+
 ## Levels
 
 1. **Hello, Ball**: learn to roll, jump and bounce
@@ -45,14 +56,17 @@ Open `index.html` in any modern browser. That's it: no install, no build step, n
 7. **Leap of Faith**: gaps that need upgrades to cross
 8. **The Comeback**: everything at once, plus one last wall
 
-Tip for testing: add `?level=5` to the URL to start on level 5.
+Beat a level to unlock the next one in **Level Select**. For testing, add `?level=5` to the URL to jump straight to level 5.
 
 ## Juice
 
 - Squash-and-stretch on the ball (wobbly elastic landings, stretching when moving fast)
 - Screen shake and flash when you pop, plus a burst of ball-colored bits
 - A sparkle burst and chime when you respawn
-- Every sound ("boing!", jump, pop, power-up, win) is generated live with the **Web Audio API**. There are no audio files.
+- Every sound ("boing!", jump, pop, power-up, star, win) **and the background music** is generated live with the **Web Audio API**. There are no audio files.
+- Menus, the HUD, the level banner and the results screens are animated with **GSAP** (bouncy logo, popping stars, counting numbers).
+- The ball blinks, leaves a motion trail at speed, and the camera looks ahead in the direction you're rolling.
+- Every level has its own color theme with layered hills, drifting clouds and a spinning sun.
 - All art is drawn from simple shapes in code. There are no image files and no copyrighted assets.
 
 ## Project layout
@@ -60,13 +74,16 @@ Tip for testing: add `?level=5` to the URL to start on level 5.
 ```
 index.html               loads everything (plain <script> tags, no build step)
 lib/phaser.min.js        Phaser 3.80.1 (MIT license)
+lib/gsap.min.js          GSAP 3.12.5 (menu/UI animation)
+lib/fonts/fredoka.css    Fredoka font, embedded (SIL Open Font License)
 src/main.js              game config
 src/audio.js             Web Audio sound effects
 src/textures.js          shape-drawn art (blocks, spikes, ball, background)
 src/upgrades.js          the bounce upgrade system
+src/save.js              saved stars / best times / unlocked levels
 src/levels.js            all 8 levels as data
 src/player.js            the ball: movement, jumping, bouncing, squash & stretch
-src/scenes/              Boot, Title, Game, LevelComplete, End
+src/scenes/              Boot, Title, LevelSelect, Game, UI (HUD + pause), LevelComplete, End
 make-zip.sh              builds rubber-comeback.zip for itch.io
 ```
 
@@ -80,3 +97,5 @@ make-zip.sh              builds rubber-comeback.zip for itch.io
 
 - Game, code, art and sound: made for the "Bounce Back" jam
 - Engine: [Phaser 3](https://phaser.io) (MIT)
+- Animation: [GSAP](https://gsap.com) (free "no charge" license)
+- Font: [Fredoka](https://github.com/hafontia/Fredoka-One) (SIL Open Font License)
