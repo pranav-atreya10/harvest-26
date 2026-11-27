@@ -11,7 +11,11 @@ class TitleScene extends Phaser.Scene {
       fontFamily: 'Arial, sans-serif', fontSize: '28px', color: '#22223b',
     }).setOrigin(0.5);
 
-    const start = () => this.scene.start('Game', { level: 0 });
+    const start = () => {
+      this.registry.set('totalDeaths', 0);
+      this.registry.set('levelDeaths', []);
+      this.scene.start('Game', { level: 0 });
+    };
     this.input.keyboard.once('keydown-SPACE', start);
     this.input.once('pointerdown', start);
   }

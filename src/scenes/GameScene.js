@@ -25,6 +25,12 @@ class GameScene extends Phaser.Scene {
     this.player = new Player(this, L.start.x, L.start.y, Upgrades.stats(0));
     this.player.setColor(Upgrades.color(0));
     this.physics.add.collider(this.player.sprite, this.solids);
+    this.physics.add.collider(this.player.sprite, this.movers, (spr, mover) => {
+      if (spr.body.touching.down) this.riding = mover;
+    });
+    this.physics.add.collider(this.player.sprite, this.pads, (spr, pad) => {
+      if (spr.body.touching.down || spr.body.blocked.down) this.player.padHit = pad;
+    });
     this.physics.add.overlap(this.player.sprite, this.hazards, () => this.killPlayer());
     this.physics.add.overlap(this.player.sprite, this.goalZone, () => this.reachGoal());
 
@@ -85,6 +91,30 @@ class GameScene extends Phaser.Scene {
       Object.assign(p.body.checkCollision, { down: false, left: false, right: false });
     }
 
+    // moving platforms: immovable bodies that bounce between two points
+    this.movers = this.physics.add.group({ allowGravity: false, immovable: true });
+    for (const m of L.movers) {
+      const img = this.movers.create(m.x + m.w / 2, m.y + 10, Textures.block(this, 'mover', m.w, 20));
+      img.body.setAllowGravity(false).setImmovable(true);
+      Object.assign(img.body.checkCollision, { down: false, left: false, right: false });
+      const a = m.axis === 'x' ? m.x + m.w / 2 : m.y + 10;
+      const b = m.axis === 'x' ? m.to + m.w / 2 : m.to + 10;
+      img.path = { axis: m.axis, min: Math.min(a, b), max: Math.max(a, b), speed: m.speed };
+      const dir = b > a ? 1 : -1;
+      if (m.axis === 'x') img.body.setVelocityX(dir * m.speed); else img.body.setVelocityY(dir * m.speed);
+      // track rail so players can read where it goes
+      const rail = this.add.graphics().setDepth(-1);
+      rail.lineStyle(4, 0xffffff, 0.45);
+      if (m.axis === 'x') rail.lineBetween(Math.min(a, b), m.y + 10, Math.max(a, b), m.y + 10);
+      else rail.lineBetween(m.x + m.w / 2, Math.min(a, b), m.x + m.w / 2, Math.max(a, b));
+    }
+
+    // bounce pads
+    this.pads = this.physics.add.staticGroup();
+    for (const [x, y, w] of L.pads) {
+      this.pads.create(x + w / 2, y - 7, Textures.block(this, 'pad', w, 14));
+    }
+
     // spikes: drawn with graphics, deadly zones slightly smaller than the art (forgiving)
     this.hazards = [];
     const sg = this.add.graphics().setDepth(5);
@@ -131,12 +161,31 @@ class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     const dt = Math.min(delta, 50) / 1000;
+    this.updateMovers();
     if (this.dead || this.finished) return;
 
+    // carry the ball along with the moving platform it's standing on
+    if (this.riding) {
+      this.player.sprite.x += this.riding.body.velocity.x * dt;
+      this.riding = null;
+    }
     this.player.update(dt, this.readInput());
 
     if (this.player.sprite.y > 620) this.killPlayer();
     if (Phaser.Input.Keyboard.JustDown(this.keys.R)) this.killPlayer();
+  }
+
+  updateMovers() {
+    for (const m of this.movers.getChildren()) {
+      const p = m.path, b = m.body;
+      if (p.axis === 'x') {
+        if (m.x <= p.min && b.velocity.x < 0) b.setVelocityX(p.speed);
+        else if (m.x >= p.max && b.velocity.x > 0) b.setVelocityX(-p.speed);
+      } else {
+        if (m.y <= p.min && b.velocity.y < 0) b.setVelocityY(p.speed);
+        else if (m.y >= p.max && b.velocity.y > 0) b.setVelocityY(-p.speed);
+      }
+    }
   }
 
   killPlayer() {
@@ -177,10 +226,13 @@ class GameScene extends Phaser.Scene {
     if (this.finished || this.dead) return;
     this.finished = true;
     this.player.body.setVelocity(0, 0);
-    this.time.delayedCall(800, () => {
-      const next = this.levelIndex + 1;
-      if (next < LEVELS.length) this.scene.restart({ level: next });
-      else this.scene.start('Title');
+    this.player.body.setAllowGravity(false);
+    const deaths = this.registry.get('levelDeaths');
+    deaths[this.levelIndex] = this.levelDeaths;
+    this.time.delayedCall(900, () => {
+      this.scene.start('LevelComplete', {
+        level: this.levelIndex, deaths: this.levelDeaths, bounceLevel: this.bounceLevel,
+      });
     });
   }
 }
