@@ -12,6 +12,9 @@ class GameScene extends Phaser.Scene {
     this.riding = null;
     this.elapsed = 0;
     this.camLook = 0;
+    this.recorder = new LifeRecorder();
+    this.liveGhost = null;
+    this.replaying = false;
   }
 
   create() {
@@ -35,7 +38,13 @@ class GameScene extends Phaser.Scene {
     this.player.setColor(Upgrades.color(0));
 
     const spr = this.player.sprite;
+    this.recorder.start(this.player.color);
     this.physics.add.collider(spr, this.solids);
+    // your popped past selves: squishy trampolines lying on the spikes
+    this.corpses = this.physics.add.staticGroup();
+    this.physics.add.collider(spr, this.corpses, (s, c) => {
+      if (s.body.touching.down || s.body.blocked.down) this.player.padHit = c;
+    });
     this.physics.add.collider(spr, this.movers, (s, mover) => {
       if (s.body.touching.down) this.riding = mover;
     });
@@ -45,7 +54,7 @@ class GameScene extends Phaser.Scene {
     this.physics.add.collider(spr, this.crumbles, (s, c) => {
       if ((s.body.touching.down || s.body.blocked.down) && c.state === 'idle') this.startCrumble(c);
     });
-    this.physics.add.overlap(spr, this.hazards, () => this.killPlayer());
+    this.physics.add.overlap(spr, this.hazards, (s, zone) => this.killPlayer(zone.row));
     this.physics.add.overlap(spr, this.saws, () => this.killPlayer());
     this.physics.add.overlap(spr, this.starGroup, (s, star) => this.collectStar(star));
     this.physics.add.overlap(spr, this.goalZone, () => this.reachGoal());
@@ -111,6 +120,7 @@ class GameScene extends Phaser.Scene {
       Textures.drawSpikes(sg, x, y, w, dir);
       const z = this.add.zone(x + w / 2, dir === 'up' ? y - 7 : y + 7, w - 8, 12);
       this.physics.add.existing(z, true);
+      z.row = { x, y, w, dir };
       this.hazards.push(z);
     }
 
@@ -279,6 +289,7 @@ class GameScene extends Phaser.Scene {
     this.updateMovers();
 
     if (Phaser.Input.Keyboard.JustDown(this.keys.M)) Sfx.toggleMute();
+    if (this.replaying) { this.updateReplay(dt); return; }
     if (this.finished) { this.player.syncView(); return; }
     this.elapsed += dt;
     if (this.dead) return;
@@ -289,6 +300,9 @@ class GameScene extends Phaser.Scene {
       this.riding = null;
     }
     this.player.update(dt, this.readInput());
+    const c = this.player.body.center;
+    this.recorder.sample(dt, c.x, c.y);
+    if (this.liveGhost && !this.liveGhost.update(this.recorder.current.t)) this.fadeLiveGhost();
 
     // trail + camera look-ahead in the direction you're rolling
     const body = this.player.body;
@@ -316,11 +330,15 @@ class GameScene extends Phaser.Scene {
   }
 
   // ---------- death & the comeback ----------
-  killPlayer() {
+  killPlayer(spikeRow) {
     if (this.dead || this.finished) return;
     this.dead = true;
     const { x, y } = this.player.body.center;
     const deathY = Math.min(y, 540);
+    this.recorder.finish('pop', x, deathY);
+    this.fadeLiveGhost();
+    const deadColor = this.player.color;
+    if (spikeRow && spikeRow.dir === 'up') this.time.delayedCall(250, () => this.addCorpse(spikeRow, x, deadColor));
     this.player.hide();
     this.trail.emitting = false;
 
@@ -349,6 +367,9 @@ class GameScene extends Phaser.Scene {
     this.player.setColor(Upgrades.color(this.bounceLevel));
     this.player.respawnAt(s.x, s.y);
     this.dead = false;
+    this.recorder.start(this.player.color);
+    // the ghost of your last life plays alongside you
+    this.liveGhost = new Ghost(this, this.recorder.last, { alpha: 0.32 });
 
     Sfx.respawn();
     this.ring.explode(18, s.x, s.y);
@@ -357,6 +378,30 @@ class GameScene extends Phaser.Scene {
     if (this.leveledUp) this.time.delayedCall(180, () => Sfx.upgrade());
     this.showUpgradeText();
     this.events.emit('respawn', this.leveledUp);
+  }
+
+  fadeLiveGhost() {
+    const gh = this.liveGhost;
+    if (!gh) return;
+    this.liveGhost = null;
+    this.tweens.add({ targets: gh.img, alpha: 0, scale: 1.6, duration: 250, onComplete: () => gh.destroy() });
+  }
+
+  // Leave your flattened past self on the spikes as a trampoline. Failing literally builds your path.
+  addCorpse(row, x, color) {
+    const cx = Phaser.Math.Clamp(x, row.x + 18, row.x + row.w - 18);
+    const c = this.corpses.create(cx, row.y - 22 + 7, 'corpse').setTint(color).setDepth(6);
+    c.power = Math.max(620, this.player.stats.jumpVelocity + 80);
+    const all = this.corpses.getChildren();
+    if (all.length > 6) all[0].destroy();     // keep it from paving every level
+    c.setScale(0.2, 2);
+    this.tweens.add({ targets: c, scaleX: 1, scaleY: 1, duration: 450, ease: 'Elastic.Out', easeParams: [1.2, 0.4] });
+    this.sparkle.explode(10, cx, row.y - 20);
+    if (!this.corpseTipShown) {
+      this.corpseTipShown = true;
+      const t = UI.text(this, cx, row.y - 70, 'Your past self has your back!\nBounce on it!', 20, '#ffd60a').setDepth(50);
+      this.tweens.add({ targets: t, y: t.y - 30, alpha: 0, delay: 2200, duration: 600, onComplete: () => t.destroy() });
+    }
   }
 
   showUpgradeText() {
@@ -392,15 +437,77 @@ class GameScene extends Phaser.Scene {
       reg.set(key, arr);
     }
     const result = Save.complete(this.levelIndex, stars, this.elapsed, this.levelDeaths);
+    this.recorder.finish('goal', body.center.x, body.center.y);
+    this.fadeLiveGhost();
+    this.results = {
+      level: this.levelIndex, deaths: this.levelDeaths, bounceLevel: this.bounceLevel,
+      stars, starsTotal: this.starsGot.length, time: this.elapsed, newBest: result.newBestTime,
+    };
+    this.time.delayedCall(1300, () => (this.recorder.lives.length > 1 ? this.startReplay() : this.goToResults()));
+  }
 
-    this.time.delayedCall(1400, () => {
-      this.cameras.main.fadeOut(300, 43, 34, 80);
-      this.cameras.main.once('camerafadeoutcomplete', () => {
-        this.scene.start('LevelComplete', {
-          level: this.levelIndex, deaths: this.levelDeaths, bounceLevel: this.bounceLevel,
-          stars, starsTotal: this.starsGot.length, time: this.elapsed, newBest: result.newBestTime,
-        });
-      });
-    });
+  goToResults() {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.cameras.main.fadeOut(300, 43, 34, 80);
+    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('LevelComplete', this.results));
+  }
+
+  // ---------- the "every life at once" replay ----------
+  startReplay() {
+    this.replaying = true;
+    const cam = this.cameras.main;
+    cam.flash(250, 255, 255, 255);
+    cam.zoomTo(0.85, 500, 'Sine.easeInOut');
+    this.player.view.setVisible(false);
+    this.player.body.enable = false;
+    this.corpses.getChildren().forEach(c => c.setAlpha(0.4));
+
+    const lives = this.recorder.lives;
+    this.ghosts = lives.map((life, i) => new Ghost(this, life, {
+      alpha: life.end === 'goal' ? 1 : 0.55, depth: life.end === 'goal' ? 12 : 8,
+    }));
+    const hero = this.ghosts[this.ghosts.length - 1];
+    hero.img.setTexture('ball').clearTint();
+    hero.baseScale = 0.42;
+    cam.startFollow(hero.img, true, 0.15, 0.15);
+    cam.setFollowOffset(0, 0);
+
+    const longest = Math.max(...this.ghosts.map(g => g.duration));
+    this.replaySpeed = Phaser.Math.Clamp(longest / 5, 1.2, 8);  // the whole replay lasts about 5 seconds
+    this.replayT = 0;
+
+    this.replayTitle = UI.text(this, 480, 120, 'EVERY LIFE AT ONCE', 44, '#ffd60a').setScrollFactor(0).setDepth(60);
+    this.replaySub = UI.text(this, 480, 165, `${lives.length} lives  ·  ${lives.length - 1} comebacks`, 22, '#ffffff').setScrollFactor(0).setDepth(60);
+    const skip = UI.text(this, 480, 505, 'SPACE to skip', 18, '#ffffff').setScrollFactor(0).setDepth(60).setAlpha(0.8);
+    this.tweens.add({ targets: [this.replayTitle, this.replaySub, skip], scale: { from: 0.3, to: 1 }, duration: 400, ease: 'Back.Out' });
+    this.input.keyboard.once('keydown-SPACE', () => this.goToResults());
+    this.input.keyboard.once('keydown-ENTER', () => this.goToResults());
+    Sfx.upgrade();
+  }
+
+  updateReplay(dt) {
+    if (this.leaving) return;
+    this.replayT += dt * this.replaySpeed;
+    let running = 0;
+    for (const g of this.ghosts) {
+      if (g.done) continue;
+      if (g.update(this.replayT)) { running++; continue; }
+      // this life just ended: pop (or celebrate) where it ended
+      const { x, y } = g.img;
+      if (g.life.end === 'pop') {
+        this.burst.setParticleTint(g.life.color);
+        this.burst.explode(10, x, y);
+        Sfx.boing(0.2);
+        this.tweens.add({ targets: g.img, alpha: 0, scale: 1.8, duration: 200, onComplete: () => g.destroy() });
+      } else {
+        this.confetti.explode(40, x, y);
+        Sfx.win();
+      }
+    }
+    if (running === 0 && !this.replayEnding) {
+      this.replayEnding = true;
+      this.time.delayedCall(900, () => this.goToResults());
+    }
   }
 }

@@ -37,6 +37,15 @@ const Textures = {
     make('ball', 84, 84, g => Textures.drawBall(g, 42, 42, 36, COLORS.ball, 'happy'));
     make('ball2', 84, 84, g => Textures.drawBall(g, 42, 42, 36, 0x2ec4b6, 'happy'));
     make('ballPopped', 40, 40, g => Textures.drawBall(g, 20, 20, 17, COLORS.ball, 'popped'));
+    make('ghost', 40, 40, g => Textures.drawBall(g, 20, 20, 16, 0xffffff, 'eyes'));
+    make('corpse', 46, 16, g => {
+      g.fillStyle(COLORS.ink, 1).fillEllipse(23, 9, 46, 15);
+      g.fillStyle(0xffffff, 1).fillEllipse(23, 8.5, 41, 11);
+      g.fillStyle(0x000000, 0.12).fillEllipse(25, 11, 34, 5);
+      g.fillStyle(0xffffff, 0.8).fillEllipse(14, 5.5, 8, 3);
+      g.lineStyle(2, COLORS.ink, 1);
+      for (const x of [17, 29]) { g.lineBetween(x - 3, 6, x + 3, 11); g.lineBetween(x + 3, 6, x - 3, 11); }
+    });
     make('ballPoppedWhite', 40, 40, g => Textures.drawBall(g, 20, 20, 17, 0xffffff, 'popped'));
     make('star', 36, 36, g => Textures.drawStar(g, 18, 19, 16, COLORS.star, COLORS.starDark));
     make('starBig', 76, 76, g => Textures.drawStar(g, 38, 40, 34, COLORS.star, COLORS.starDark));
@@ -209,12 +218,12 @@ const Textures = {
 
   // Rolling hills / mountains as a smooth polygon.
   hills(g, width, baseY, amp, freq, seed, color) {
-    const pts = [{ x: -60, y: 700 }];
-    for (let x = -60; x <= width + 60; x += 16) {
+    const pts = [{ x: -400, y: 800 }];
+    for (let x = -400; x <= width + 60; x += 16) {
       const y = baseY - amp * (0.6 * Math.sin(x * freq + seed) + 0.4 * Math.sin(x * freq * 2.3 + seed * 1.7));
       pts.push({ x, y });
     }
-    pts.push({ x: width + 60, y: 700 });
+    pts.push({ x: width + 60, y: 800 });
     g.fillStyle(color, 1).fillPoints(pts, true);
   },
 
@@ -223,7 +232,7 @@ const Textures = {
     const t = theme || THEMES.meadow;
     const [top, bottom] = t.sky;
     const bg = scene.add.graphics().setScrollFactor(0).setDepth(-100);
-    bg.fillGradientStyle(top, top, bottom, bottom, 1).fillRect(0, 0, 960, 540);
+    bg.fillGradientStyle(top, top, bottom, bottom, 1).fillRect(-200, -120, 1360, 780);
 
     if (t.night) {
       for (let i = 0; i < 70; i++) {

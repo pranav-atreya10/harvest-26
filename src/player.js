@@ -88,7 +88,7 @@ class Player {
 
     // --- bounce pads (flagged by the scene's collider) ---
     if (this.padHit) {
-      body.setVelocityY(-s.padVelocity);
+      body.setVelocityY(-(this.padHit.power || s.padVelocity));
       this.onPad(this.padHit);
       this.padHit = null;
       this.coyote = 0;

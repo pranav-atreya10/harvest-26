@@ -27,6 +27,14 @@ Menus work with the keyboard (arrows + SPACE/ENTER) or the mouse.
 - **Every level starts fresh.** Your Bounce Level resets at the start of each level, so each level makes you earn your comeback again.
 - The ending screen sums up your run: **"You bounced back X times."**
 
+### Your past lives matter
+
+The unique twist: **every life you lose sticks around and helps you.**
+
+- **Failures become stepping stones.** Pop on spikes and your flattened past self stays there as a squishy trampoline. You can bounce on it safely, so your failures literally build the path forward.
+- **Ghost of your last life.** A see-through ghost replays your previous attempt next to you, so you can see where it went wrong.
+- **"Every life at once" replay.** When you reach the flag, every attempt you made replays at the same time. Each ghost pops where it died, and the winning ball leads them all home. Press SPACE to skip.
+
 ### Upgrade stats (per Bounce Level)
 
 | Stat | Level 0 | Each level adds | Level 8 (max) |
@@ -83,6 +91,7 @@ src/upgrades.js          the bounce upgrade system
 src/save.js              saved stars / best times / unlocked levels
 src/levels.js            all 8 levels as data
 src/player.js            the ball: movement, jumping, bouncing, squash & stretch
+src/ghosts.js            records every life and plays them back as ghosts
 src/scenes/              Boot, Title, LevelSelect, Game, UI (HUD + pause), LevelComplete, End
 make-zip.sh              builds rubber-comeback.zip for itch.io
 ```
