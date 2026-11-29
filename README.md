@@ -1,5 +1,7 @@
 # Rubber Comeback
 
+> Also in this repo: **[Ghost Run](ghost-run/README.md)**, a puzzle-platformer where your failed runs come back as ghost helpers.
+
 *A tiny platformer about failing forward. Made for the **"Bounce Back"** game jam.*
 
 You are a rubber ball. Every time you pop, you come back **bouncier**: higher jumps, springier landings and better air control. Levels that look impossible at first become beatable, because every failure makes you stronger.

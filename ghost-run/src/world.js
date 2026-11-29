@@ -49,6 +49,7 @@ class World {
 
   // Everything that changes over a run goes back to how it started.
   reset() {
+    this.events = [];
     for (const p of this.plates) p.pressed = false;
     for (const id in this.doors) this.doors[id].open = false;
   }
@@ -56,14 +57,21 @@ class World {
   // Called after everyone has moved: plates are pressed by anything standing on them,
   // and a door is open while any of its plates is pressed.
   update(bodies) {
+    this.events = [];
     const live = bodies.filter(b => !b.gone);
-    for (const p of this.plates) p.pressed = live.some(b => overlaps(b, p));
+    for (const p of this.plates) {
+      const was = p.pressed;
+      p.pressed = live.some(b => overlaps(b, p));
+      if (was !== p.pressed) this.events.push({ type: 'plate', down: p.pressed, plate: p });
+    }
     for (const id in this.doors) {
       const d = this.doors[id];
       const pressed = this.plates.some(p => p.id === id && p.pressed);
       // never slam shut on someone standing in the doorway
       const blocked = d.open && live.some(b => d.tiles.some(t => overlaps(b, t)));
+      const was = d.open;
       d.open = pressed || blocked;
+      if (was !== d.open) this.events.push({ type: 'door', open: d.open, door: d });
     }
   }
 }

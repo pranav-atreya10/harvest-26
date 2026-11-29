@@ -154,6 +154,18 @@ class RunnerView {
     if (isGhost) this.body.setBlendMode(Phaser.BlendModes.ADD);
     this.squash = 0;
     this.facing = 1;
+    if (isGhost) {
+      this.label = scene.add.text(0, 0, '', {
+        fontFamily: FONT, fontSize: '11px', color: '#' + color.toString(16).padStart(6, '0'), fontStyle: '700',
+      }).setOrigin(0.5, 1).setDepth(5).setAlpha(0.9);
+    }
+  }
+
+  // Ghost number above its head; dims a little once its recording has run out.
+  setLabel(n, finished) {
+    if (!this.label) return;
+    this.label.setText(finished ? `${n} ·` : `${n}`);
+    this.body.setAlpha(finished ? 0.42 : 0.6);
   }
 
   squashBy(amount, duration = 380) {
@@ -172,10 +184,11 @@ class RunnerView {
     this.body.setPosition(x, y).setScale(sx, sy);
     this.eyes.setPosition(x + this.facing * 2.5, y - (1 - sy) * 0).setScale(sx, sy);
     this.glow.setPosition(x, y - 15);
-    const visible = !r.gone;
-    [this.body, this.eyes, this.glow].forEach(o => o.setVisible(visible));
+    if (this.label) this.label.setPosition(x, y - 34 * sy - 2);
+    this.setVisible(!r.gone);
   }
 
-  setVisible(v) { [this.body, this.eyes, this.glow].forEach(o => o.setVisible(v)); }
-  destroy() { [this.body, this.eyes, this.glow].forEach(o => o.destroy()); }
+  parts() { return [this.body, this.eyes, this.glow, this.label].filter(Boolean); }
+  setVisible(v) { this.parts().forEach(o => o.setVisible(v)); }
+  destroy() { this.parts().forEach(o => o.destroy()); }
 }
