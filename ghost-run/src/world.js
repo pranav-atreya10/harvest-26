@@ -8,6 +8,8 @@ class World {
     this.rows = this.grid.length;
     this.cols = this.grid[0].length;
     this.spikes = [];
+    this.plates = [];   // a, b, c...: pressure plates
+    this.doors = {};    // A, B, C...: doors, open while any plate with the same letter is pressed
     for (let ty = 0; ty < this.rows; ty++) {
       for (let tx = 0; tx < this.cols; tx++) {
         const c = this.grid[ty][tx];
@@ -16,6 +18,12 @@ class World {
         else if (c === 'G') this.goal = { x: px + 4, y: py - TILE, w: TILE - 8, h: TILE * 2 };
         else if (c === '^') this.spikes.push({ x: px + 4, y: py + TILE - 14, w: TILE - 8, h: 14, dir: 'up' });
         else if (c === 'v') this.spikes.push({ x: px + 4, y: py, w: TILE - 8, h: 14, dir: 'down' });
+        else if (c >= 'a' && c <= 'e') {
+          this.plates.push({ id: c.toUpperCase(), x: px + 3, y: py + TILE - 6, w: TILE - 6, h: 6, tx, ty, pressed: false });
+        } else if (c >= 'A' && c <= 'E') {
+          const d = this.doors[c] || (this.doors[c] = { id: c, tiles: [], open: false });
+          d.tiles.push({ tx, ty, x: px, y: py, w: TILE, h: TILE });
+        }
       }
     }
   }
@@ -30,16 +38,34 @@ class World {
   }
 
   isSolid(tx, ty) {
-    return this.char(tx, ty) === '#';
+    const c = this.char(tx, ty);
+    if (c === '#') return true;
+    if (c >= 'A' && c <= 'E') return !this.doors[c].open;
+    return false;
   }
 
   // One-way ledges: only solid when landing on them from above.
   isOneWay(tx, ty) { return this.char(tx, ty) === '-'; }
 
   // Everything that changes over a run goes back to how it started.
-  reset() {}
+  reset() {
+    for (const p of this.plates) p.pressed = false;
+    for (const id in this.doors) this.doors[id].open = false;
+  }
 
-  update(bodies) {}
+  // Called after everyone has moved: plates are pressed by anything standing on them,
+  // and a door is open while any of its plates is pressed.
+  update(bodies) {
+    const live = bodies.filter(b => !b.gone);
+    for (const p of this.plates) p.pressed = live.some(b => overlaps(b, p));
+    for (const id in this.doors) {
+      const d = this.doors[id];
+      const pressed = this.plates.some(p => p.id === id && p.pressed);
+      // never slam shut on someone standing in the doorway
+      const blocked = d.open && live.some(b => d.tiles.some(t => overlaps(b, t)));
+      d.open = pressed || blocked;
+    }
+  }
 }
 
 function overlaps(a, b) {

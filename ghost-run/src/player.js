@@ -116,9 +116,16 @@ class Runner {
     if (this.y > world.height + 200) this.gone = true;
   }
 
-  // Landing on top of a ghost. Overridden in phase 2 for bouncing.
+  // Landing on top of a ghost: BOING, launched higher than a normal jump.
+  // Hold DOWN to land softly and stand on it instead.
   landOnBody(body, input, fall) {
-    this.standingOn = body;
+    if (input & IN.DOWN) { this.standingOn = body; return; }
+    this.vy = -PHYS.BOUNCE_V;
+    this.onGround = false;
+    this.coyote = 0;
+    this.jumping = false;
+    this.events.push({ type: 'bounce', on: body });
+    body.events.push({ type: 'bounced' });
   }
 
   // Calls fn(rect, body?) for every solid tile/body we now overlap.

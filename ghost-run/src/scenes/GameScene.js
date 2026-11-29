@@ -11,6 +11,7 @@ class GameScene extends Phaser.Scene {
   create() {
     this.sim = new GameSim(LEVELS[this.levelIndex]);
     Art.drawLevel(this, this.sim.world);
+    this.mech = new MechanismView(this, this.sim.world);
     this.playerView = new RunnerView(this, PAL.player, false);
     this.ghostViews = new Map();
 
@@ -48,13 +49,31 @@ class GameScene extends Phaser.Scene {
     while (this.acc >= STEP) {
       this.acc -= STEP;
       const result = this.sim.step(this.readInput());
+      this.handleEvents();
       if (result === 'dead') { this.onDeath(); break; }
       if (result === 'win') { this.onWin(); break; }
     }
     this.render(this.acc / STEP);
   }
 
+  // React to what happened this step (squash, bounces...). Polish hooks in here too.
+  handleEvents() {
+    const all = [[this.sim.player, this.playerView]];
+    for (const g of this.sim.ghosts) all.push([g.runner, this.ghostViews.get(g.id)]);
+    for (const [r, view] of all) {
+      if (!view) continue;
+      for (const e of r.events) {
+        if (e.type === 'land') view.squashBy(clamp(e.speed / 1400, 0.1, 0.45));
+        else if (e.type === 'jump') view.squashBy(-0.25, 300);
+        else if (e.type === 'bounce') view.squashBy(-0.4, 420);
+        else if (e.type === 'bounced') view.squashBy(0.45, 420);
+        if (this.onRunnerEvent) this.onRunnerEvent(r, view, e);
+      }
+    }
+  }
+
   render(alpha) {
+    this.mech.update(this.game.loop.delta / 1000);
     this.playerView.sync(this.sim.player, alpha);
     for (const g of this.sim.ghosts) {
       if (!this.ghostViews.has(g.id)) this.ghostViews.set(g.id, new RunnerView(this, g.color, true));

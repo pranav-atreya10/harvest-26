@@ -6,6 +6,8 @@ const PAL = {
   spike: 0xff3d6e, spikeDark: 0x9e1840,
   player: 0xfff4d6, ink: 0x0b0a1a,
   goal: 0x7dffb2,
+  // plate + door colors by letter
+  link: { A: 0xffd23f, B: 0xff8c42, C: 0xc77dff, D: 0x4fa3ff, E: 0xff5c8a },
 };
 
 const Art = {
@@ -88,6 +90,56 @@ const Art = {
     }
   },
 };
+
+// Plates and doors change during play, so they get their own views.
+class MechanismView {
+  constructor(scene, world) {
+    this.world = world;
+    // dotted "wire" from each plate to its door so you can see what opens what
+    const wires = scene.add.graphics().setDepth(-2);
+    for (const p of world.plates) {
+      const d = world.doors[p.id];
+      if (!d) continue;
+      const t = d.tiles[d.tiles.length - 1];
+      const x1 = p.x + p.w / 2, y1 = p.y + 3, x2 = t.x + TILE / 2, y2 = t.y + TILE - 4;
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      wires.fillStyle(PAL.link[p.id], 0.35);
+      for (let s = 0; s < len; s += 10) wires.fillCircle(x1 + (x2 - x1) * s / len, y1 + (y2 - y1) * s / len, 1.6);
+    }
+    this.gfx = scene.add.graphics().setDepth(3);
+    this.glow = scene.add.graphics().setDepth(2).setBlendMode(Phaser.BlendModes.ADD);
+    this.doorOpen = {};
+    for (const id in world.doors) this.doorOpen[id] = 0;
+    this.plateDown = world.plates.map(() => 0);
+  }
+
+  // Doors slide open/closed smoothly; plates sink when pressed.
+  update(dt) {
+    const g = this.gfx.clear(), gl = this.glow.clear();
+    this.world.plates.forEach((p, i) => {
+      this.plateDown[i] += ((p.pressed ? 1 : 0) - this.plateDown[i]) * Math.min(1, dt * 18);
+      const col = PAL.link[p.id], h = 7 - this.plateDown[i] * 4;
+      g.fillStyle(0x3a3470, 1).fillRect(p.x - 2, p.y + 4, p.w + 4, 2);
+      g.fillStyle(col, p.pressed ? 1 : 0.75).fillRoundedRect(p.x, p.y + 6 - h, p.w, h, 2);
+      if (p.pressed) gl.fillStyle(col, 0.25).fillRect(p.x - 6, p.y - 10, p.w + 12, 16);
+    });
+    for (const id in this.world.doors) {
+      const d = this.world.doors[id];
+      this.doorOpen[id] += ((d.open ? 1 : 0) - this.doorOpen[id]) * Math.min(1, dt * 14);
+      const o = this.doorOpen[id], col = PAL.link[id];
+      const top = Math.min(...d.tiles.map(t => t.y)), bottom = Math.max(...d.tiles.map(t => t.y)) + TILE;
+      const x = d.tiles[0].x;
+      const h = (bottom - top) * (1 - o);   // door slides up into the ceiling
+      if (h > 1) {
+        g.fillStyle(col, 0.22).fillRect(x + 4, top, TILE - 8, h);
+        g.lineStyle(2, col, 1).strokeRect(x + 4, top, TILE - 8, h);
+        for (let y = top + 10; y < top + h - 4; y += 14) g.lineBetween(x + 9, y, x + TILE - 9, y);
+        gl.fillStyle(col, 0.12).fillRect(x, top, TILE, h);
+      }
+      g.lineStyle(2, col, 0.5).lineBetween(x + 2, top, x + TILE - 2, top);
+    }
+  }
+}
 
 // The visible character: body + eyes + glow, with squash and stretch.
 class RunnerView {
