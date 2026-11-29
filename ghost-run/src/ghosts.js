@@ -1,7 +1,8 @@
 // Recording and replaying runs.
 // We record the buttons held on every fixed step. A ghost is just a Runner fed those
 // same buttons again, step by step, so it does exactly what you did.
-const GHOST_COLORS = [0x3cf2ff, 0xff4fd8, 0x9dff4f, 0xffb13c, 0xa98bff];
+// Warm, distinct tints (Anthropic accents, brightened so they read on the dark canvas).
+const GHOST_COLORS = [0x7fb0e0, 0xe8916f, 0xa9c98a, 0xc3b0ec, 0xe9c46a];
 const MAX_GHOSTS = 5;
 
 class InputRecorder {

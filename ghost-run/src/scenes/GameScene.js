@@ -31,7 +31,7 @@ class GameScene extends Phaser.Scene {
     this.keys.M.on('down', () => { Sfx.toggleMute(); this.toast(Sfx.isMuted() ? 'Sound off' : 'Sound on'); });
     this.keys.ESC.on('down', () => this.leave('Title'));
 
-    this.cameras.main.fadeIn(300, 5, 4, 13);
+    this.cameras.main.fadeIn(300, 20, 20, 19);
     this.spawnFx(PAL.player);
   }
 
@@ -46,56 +46,59 @@ class GameScene extends Phaser.Scene {
     // drifting motes in the dark
     this.add.particles(0, 0, 'dot', {
       x: { min: 0, max: 960 }, y: { min: 0, max: 544 }, speedY: { min: -12, max: -4 }, speedX: { min: -6, max: 6 },
-      lifespan: 6000, frequency: 160, scale: { min: 0.2, max: 0.55 }, alpha: { start: 0, end: 0.45, ease: 'Sine.inOut' },
-      tint: [0x6c5cff, 0x3cf2ff, 0xff4fd8], blendMode: 'ADD',
+      lifespan: 7000, frequency: 320, scale: { min: 0.15, max: 0.4 }, alpha: { start: 0, end: 0.25, ease: 'Sine.inOut' },
+      tint: [0xfaf9f5, 0xd97757], blendMode: 'ADD',
     }).setDepth(-50);
   }
 
   buildHud(level) {
-    const bar = this.add.graphics().setDepth(99);
-    bar.fillStyle(0x05040d, 0.75).fillRect(0, 0, 960, 34);
-    bar.lineStyle(1, PAL.edge, 0.6).lineBetween(0, 34, 960, 34);
-    this.add.text(12, 7, `${this.levelIndex + 1}. ${level.name}`, {
-      fontFamily: FONT, fontSize: '18px', color: '#ffffff', fontStyle: '700',
-    }).setDepth(100);
-    // recording light + run timer
-    this.recDot = this.add.circle(430, 17, 6, 0xff3d6e).setDepth(100);
-    this.tweens.add({ targets: this.recDot, alpha: 0.25, duration: 500, yoyo: true, repeat: -1 });
-    this.timeText = this.add.text(442, 7, '', { fontFamily: FONT, fontSize: '17px', color: '#ff8fae', fontStyle: '700' }).setDepth(100);
-    // ghost slots
-    this.ghostText = this.add.text(948, 7, '', { fontFamily: FONT, fontSize: '18px', color: '#ffffff', fontStyle: '700' }).setOrigin(1, 0).setDepth(100);
+    // Top row sits on the ceiling wall: level number + name, run timer, ghost slots.
+    const num = String(this.levelIndex + 1).padStart(2, '0');
+    UI.text(this, 24, 16, num, { font: 'mono', size: 13, color: C.faint, origin: [0, 0.5] }).setDepth(100);
+    UI.text(this, 50, 16, level.name, { size: 15, weight: '600', origin: [0, 0.5] }).setDepth(100);
+    this.recDot = this.add.circle(452, 16, 3.5, C.orange).setDepth(100);
+    this.tweens.add({ targets: this.recDot, alpha: 0.25, duration: 700, yoyo: true, repeat: -1 });
+    this.timeText = UI.text(this, 462, 16, '', { font: 'mono', size: 13, color: C.muted, origin: [0, 0.5] }).setDepth(100);
+    UI.text(this, 936, 16, 'Ghosts', { size: 13, color: C.muted, origin: [1, 0.5] }).setDepth(100);
+    this.ghostText = UI.text(this, 880, 16, '', { font: 'mono', size: 13, origin: [1, 0.5] }).setDepth(100);
     this.slots = this.add.graphics().setDepth(100);
-    // hint + controls
-    this.hint = this.add.text(480, 512, level.hint, {
-      fontFamily: FONT, fontSize: '16px', color: '#cfc8ff', fontStyle: '500', align: 'center',
-    }).setOrigin(0.5).setDepth(100);
-    this.add.text(480, 538, 'R: restart + make ghost    C: clear ghosts    M: mute    ESC: menu', {
-      fontFamily: FONT, fontSize: '11px', color: '#7d74b8', fontStyle: '500',
-    }).setOrigin(0.5, 1).setDepth(100).setAlpha(0.9);
-    this.toastText = this.add.text(480, 70, '', {
-      fontFamily: FONT, fontSize: '22px', color: '#ffffff', fontStyle: '700', stroke: '#05040d', strokeThickness: 5,
-    }).setOrigin(0.5).setDepth(100).setAlpha(0);
+
+    // Bottom: the level's hint, then the keys.
+    this.hint = UI.text(this, 480, 497, level.hint, { size: 14, color: C.muted, align: 'center', origin: [0.5, 0.5] }).setDepth(100);
+    UI.hints(this, 480, 512, [
+      ['R', 'restart + make ghost'], ['C', 'clear ghosts'], ['↓', 'stand on ghost'], ['M', 'mute'], ['Esc', 'menu'],
+    ], { align: 'center' }).setDepth(100);
+
+    // toast: small surface card with a hairline border
+    this.toastBox = this.add.container(480, 64).setDepth(100).setAlpha(0);
+    this.toastBg = this.add.graphics();
+    this.toastText = UI.text(this, 0, 0, '', { size: 14, weight: '600', origin: [0.5, 0.5] });
+    this.toastBox.add([this.toastBg, this.toastText]);
     this.updateHud();
   }
 
   updateHud() {
     const n = this.sim.ghosts.length;
-    this.ghostText.setText(`Ghosts: ${n}/${MAX_GHOSTS}`);
+    this.ghostText.setText(`${n}/${MAX_GHOSTS}`);
     const g = this.slots.clear();
-    const x0 = 948 - this.ghostText.width - 16 - MAX_GHOSTS * 18;
+    const x1 = 880 - this.ghostText.width - 14;
     for (let i = 0; i < MAX_GHOSTS; i++) {
       const ghost = this.sim.ghosts[i];
-      const x = x0 + i * 18 + 6;
-      if (ghost) { g.fillStyle(ghost.color, 0.35).fillCircle(x, 17, 9); g.fillStyle(ghost.color, 1).fillCircle(x, 17, 5); }
-      else g.lineStyle(2, 0x4a4380, 1).strokeCircle(x, 17, 5);
+      const x = x1 - (MAX_GHOSTS - 1 - i) * 13;
+      if (ghost) g.fillStyle(ghost.color, 1).fillCircle(x, 16, 4);
+      else g.lineStyle(1, C.line, 1).strokeCircle(x, 16, 3.5);
     }
   }
 
-  toast(msg, color = '#ffffff') {
-    this.toastText.setText(msg).setColor(color).setAlpha(1).setScale(0.6);
-    this.tweens.killTweensOf(this.toastText);
-    this.tweens.add({ targets: this.toastText, scale: 1, duration: 250, ease: 'Back.Out' });
-    this.tweens.add({ targets: this.toastText, alpha: 0, delay: 1400, duration: 400 });
+  toast(msg, color = C.text) {
+    this.toastText.setText(msg).setColor(color);
+    const w = this.toastText.width + 28, h = 32;
+    this.toastBg.clear().fillStyle(C.surface, 1).fillRoundedRect(-w / 2, -h / 2, w, h, 6)
+      .lineStyle(1, C.line, 1).strokeRoundedRect(-w / 2 + 0.5, -h / 2 + 0.5, w - 1, h - 1, 6);
+    this.tweens.killTweensOf(this.toastBox);
+    this.toastBox.setAlpha(0).setY(56);
+    this.tweens.add({ targets: this.toastBox, alpha: 1, y: 64, duration: 300, ease: 'Expo.Out' });
+    this.tweens.add({ targets: this.toastBox, alpha: 0, delay: 1600, duration: 400 });
   }
 
   // ---------- loop ----------
@@ -122,7 +125,7 @@ class GameScene extends Phaser.Scene {
       if (result === 'dead') { this.onDeath(); break; }
       if (result === 'win') { this.onWin(); break; }
     }
-    this.timeText.setText((this.sim.t * STEP).toFixed(2) + 's');
+    this.timeText.setText((this.sim.t * STEP).toFixed(2));
     this.render(this.acc / STEP);
   }
 
@@ -192,7 +195,7 @@ class GameScene extends Phaser.Scene {
       const v = this.ghostViews.get(dropped.id);
       if (v) v.destroy();
       this.ghostViews.delete(dropped.id);
-      this.toast('Oldest ghost faded away (max 5)', '#ffb13c');
+      this.toast('Oldest ghost faded away. Max is 5.', '#e3b65c');
     }
     this.attempts++;
     this.acc = 0;
@@ -202,7 +205,7 @@ class GameScene extends Phaser.Scene {
     if (ghost) {
       Sfx.whoosh();
       this.spawnFx(ghost.color);
-      this.cameras.main.flash(180, 120, 110, 255);
+      this.cameras.main.flash(160, 40, 38, 34);
     }
   }
 
@@ -235,7 +238,7 @@ class GameScene extends Phaser.Scene {
     this.playerView.setVisible(false);
     this.burst.setParticleTint([PAL.player, PAL.spike, 0xffffff]).explode(30, x, y);
     this.cameras.main.shake(260, 0.012);
-    this.cameras.main.flash(90, 255, 60, 110);
+    this.cameras.main.flash(90, 120, 55, 40);
     Sfx.death();
     this.pause = 0.55;
     this.time.delayedCall(550, () => this.restart(true));
@@ -245,7 +248,7 @@ class GameScene extends Phaser.Scene {
     this.won = true;
     const g = this.sim.world.goal;
     this.sparkle.setParticleTint([PAL.goal, 0xffffff, PAL.player]).explode(60, g.x + g.w / 2, g.y + 20);
-    this.cameras.main.flash(250, 125, 255, 178);
+    this.cameras.main.flash(220, 50, 60, 40);
     Sfx.win();
     const stats = this.registry.get('stats') || [];
     stats[this.levelIndex] = { ghosts: this.sim.ghosts.length, attempts: this.attempts, time: this.sim.t * STEP };
@@ -257,7 +260,7 @@ class GameScene extends Phaser.Scene {
   leave(scene, data) {
     if (this.leaving) return;
     this.leaving = true;
-    this.cameras.main.fadeOut(280, 5, 4, 13);
+    this.cameras.main.fadeOut(280, 20, 20, 19);
     this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start(scene, data));
   }
 }

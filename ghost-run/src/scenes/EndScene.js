@@ -1,4 +1,4 @@
-// The ending: every ghost you ever made comes back for a bow.
+// The ending: "Every failure helped you win." and a clean table of the run.
 class EndScene extends Phaser.Scene {
   constructor() { super('End'); }
 
@@ -7,49 +7,59 @@ class EndScene extends Phaser.Scene {
     const stats = this.registry.get('stats') || [];
     const totalGhosts = stats.reduce((n, s) => n + (s ? s.ghosts : 0), 0);
     const totalAttempts = stats.reduce((n, s) => n + (s ? s.attempts : 0), 0);
-    this.add.graphics().fillGradientStyle(PAL.bg2, PAL.bg2, PAL.bg, PAL.bg, 1).fillRect(0, 0, W, H);
+    UI.backdrop(this);
 
-    // a sky full of your ghosts, drifting upward
-    const count = Math.max(12, Math.min(60, totalAttempts * 3));
+    // your ghosts drift upward in the background
+    const count = Math.max(10, Math.min(36, totalGhosts * 2 + 6));
     for (let i = 0; i < count; i++) {
       const color = GHOST_COLORS[i % GHOST_COLORS.length];
-      const x = (i * 157) % W, y = H + 40 + (i * 37) % 300;
-      const glow = this.add.image(x, y, 'glow').setTint(color).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.6);
-      const body = this.add.image(x, y + 15, 'body').setOrigin(0.5, 1).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.45);
-      const eyes = this.add.image(x, y + 15, 'eyes').setOrigin(0.5, 1).setAlpha(0.5);
-      this.tweens.add({ targets: [glow, body, eyes], y: '-=' + (H + 160), duration: 7000 + (i % 7) * 900, repeat: -1, delay: (i % 11) * 500 });
-      this.tweens.add({ targets: [glow, body, eyes], x: '+=24', duration: 1500 + (i % 5) * 300, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      const x = 40 + (i * 157) % (W - 80), y = H + 30 + (i * 37) % 260;
+      const parts = [
+        this.add.image(x, y, 'glow').setTint(color).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.35),
+        this.add.image(x, y + 15, 'body').setOrigin(0.5, 1).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.25),
+      ];
+      this.tweens.add({ targets: parts, y: '-=' + (H + 140), duration: 9000 + (i % 7) * 1100, repeat: -1, delay: (i % 11) * 600 });
     }
 
-    const msg = this.add.text(W / 2, 150, 'Every failure helped you win.', {
-      fontFamily: FONT, fontSize: '50px', color: '#ffffff', fontStyle: '700',
-    }).setOrigin(0.5).setShadow(0, 0, '#ff4fd8', 22, true, true).setAlpha(0);
-    this.tweens.add({ targets: msg, alpha: 1, duration: 1400 });
-    const line2 = this.add.text(W / 2, 225, `${totalGhosts} ghosts helped you across ${LEVELS.length} levels  ·  ${totalAttempts} attempts`, {
-      fontFamily: FONT, fontSize: '22px', color: '#7dffb2', fontStyle: '700',
-    }).setOrigin(0.5).setAlpha(0);
-    this.tweens.add({ targets: line2, alpha: 1, delay: 1000, duration: 900 });
+    const over = UI.overline(this, W / 2, 62, 'The end', { origin: [0.5, 0] });
+    const title = UI.text(this, W / 2, 84, 'Every failure helped you win.', { font: 'serif', size: 46, weight: '600', spacing: -1.2, origin: [0.5, 0] });
+    const sub = UI.text(this, W / 2, 148, `${totalGhosts} ghosts across ${LEVELS.length} levels, from ${totalAttempts} attempts.`, { size: 15, color: C.muted, origin: [0.5, 0] });
 
-    const rows = LEVELS.map((L, i) => {
-      const s = stats[i];
-      return `${String(i + 1).padStart(2)}. ${L.name.padEnd(16)} ${s ? `${s.ghosts} ghost${s.ghosts === 1 ? ' ' : 's'}  ${s.attempts} tries` : '-'}`;
+    // table with hairline rows
+    const x0 = W / 2 - 280, x1 = W / 2 + 280, cols = [x0, x0 + 44, x0 + 330, x0 + 430, x1];
+    const rows = [];
+    const head = this.add.container(0, 196);
+    head.add([
+      UI.overline(this, cols[0], 0, '#'), UI.overline(this, cols[1], 0, 'Level'),
+      UI.overline(this, cols[2], 0, 'Ghosts'), UI.overline(this, cols[3], 0, 'Attempts'), UI.overline(this, cols[4], 0, 'Time', { origin: [1, 0] }),
+    ]);
+    rows.push(head);
+    LEVELS.forEach((L, i) => {
+      const s = stats[i], y = 220 + i * 28;
+      const row = this.add.container(0, y);
+      row.add(UI.rule(this, x0, 0, x1, C.lineSoft));
+      row.add([
+        UI.text(this, cols[0], 8, String(i + 1).padStart(2, '0'), { font: 'mono', size: 12, color: C.faint }),
+        UI.text(this, cols[1], 6, L.name, { size: 13 }),
+        UI.text(this, cols[2], 8, s ? String(s.ghosts) : '-', { font: 'mono', size: 12 }),
+        UI.text(this, cols[3], 8, s ? String(s.attempts) : '-', { font: 'mono', size: 12, color: C.muted }),
+        UI.text(this, cols[4], 8, s ? s.time.toFixed(2) + 's' : '-', { font: 'mono', size: 12, color: C.muted, origin: [1, 0] }),
+      ]);
+      rows.push(row);
     });
-    const table = this.add.text(W / 2, 360, rows.join('\n'), {
-      fontFamily: 'Courier New, monospace', fontSize: '16px', color: '#cfc8ff', fontStyle: 'bold',
-      backgroundColor: 'rgba(5,4,13,0.65)', padding: { x: 18, y: 10 },
-    }).setOrigin(0.5).setAlpha(0);
-    this.tweens.add({ targets: table, alpha: 1, delay: 1600, duration: 800 });
 
-    const prompt = this.add.text(W / 2, 505, 'Press SPACE to play again', {
-      fontFamily: FONT, fontSize: '22px', color: '#7dffb2', fontStyle: '700',
-    }).setOrigin(0.5);
-    this.tweens.add({ targets: prompt, alpha: 0.4, duration: 650, yoyo: true, repeat: -1 });
+    const b1 = UI.button(this, W / 2 - 90, 488, 'Play again', { key: 'Space', w: 170 });
+    const b2 = UI.button(this, W / 2 + 90, 488, 'Menu', { primary: false, key: 'Esc', w: 150 });
+    const again = () => { Sfx.click(); this.scene.start('Title'); };
+    b1.on('pointerup', again); b2.on('pointerup', again);
+    UI.reveal(this, [over, title, sub], { stagger: 120 });
+    UI.reveal(this, rows, { delay: 500, stagger: 50 });
+    UI.reveal(this, [b1, b2], { delay: 1000 });
     Sfx.win();
-    this.time.delayedCall(1200, () => {
-      const again = () => { Sfx.click(); this.scene.start('Title'); };
+    this.time.delayedCall(1000, () => {
       this.input.keyboard.on('keydown-SPACE', again);
-      this.input.on('pointerdown', again);
+      this.input.keyboard.on('keydown-ESC', again);
     });
-    this.cameras.main.fadeIn(600, 5, 4, 13);
+    this.cameras.main.fadeIn(600, 20, 20, 19);
   }
 }
