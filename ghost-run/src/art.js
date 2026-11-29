@@ -3,7 +3,7 @@
 const FONT = TYPE.sans;
 const PAL = {
   bg: C.canvas, bg2: C.canvas,
-  wall: 0x201f1c, wallTop: 0x2a2925, edge: 0x4a4740,
+  wall: 0x23221e, wallTop: 0x2e2c28, edge: 0x5a574f,
   spike: 0xd97757, spikeDark: 0x9c4f37,
   player: 0xfaf9f5, ink: 0x141413,
   goal: 0x9fbf7f,
